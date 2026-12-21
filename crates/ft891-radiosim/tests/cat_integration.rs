@@ -317,4 +317,146 @@ fn cat_commands_roundtrip_against_real_stock_main() {
             ..
         }
     ));
+
+    // Extended CAT parity commands: Clarifier (CF/RU/RC), Dimmer (DA), Meter Switch (MS),
+    // Radio Info Flag (RI), Radio Status (RS), Scan (SC), TXW (TS), and undocumented ID0891;
+    for cmd in [
+        CatCommand::SetClarifier(true),
+        CatCommand::ClarifierUp(150),
+        CatCommand::SetDimmer {
+            contrast: 10,
+            key: 8,
+            lcd: 12,
+            led: 9,
+        },
+        CatCommand::SetMeterSwitch(3),
+    ] {
+        base.cat_send(cmd).unwrap();
+        base.step_with_head(80, &mut head, |_| {}).unwrap();
+    }
+    assert_eq!(
+        parse_single(
+            &mut p,
+            &base
+                .cat_query_with_head(CatCommand::ReadClarifier, 100, &mut head, |_| {})
+                .unwrap()
+        ),
+        CatResponse::Clarifier(true)
+    );
+    assert_eq!(
+        parse_single(
+            &mut p,
+            &base
+                .cat_query_with_head(CatCommand::ReadDimmer, 100, &mut head, |_| {})
+                .unwrap()
+        ),
+        CatResponse::Dimmer {
+            contrast: 10,
+            key: 8,
+            lcd: 12,
+            led: 9
+        }
+    );
+    assert_eq!(
+        parse_single(
+            &mut p,
+            &base
+                .cat_query_with_head(CatCommand::ReadMeterSwitch, 100, &mut head, |_| {})
+                .unwrap()
+        ),
+        CatResponse::MeterSwitch(3)
+    );
+    assert_eq!(
+        parse_single(
+            &mut p,
+            &base
+                .cat_query_with_head(CatCommand::ReadRadioStatus, 100, &mut head, |_| {})
+                .unwrap()
+        ),
+        CatResponse::RadioStatus(false)
+    );
+    assert_eq!(
+        parse_single(
+            &mut p,
+            &base
+                .cat_query_with_head(CatCommand::ReadRadioInfoFlag('C'), 100, &mut head, |_| {})
+                .unwrap()
+        ),
+        CatResponse::RadioInfoFlag {
+            code: 'C',
+            active: true
+        }
+    );
+    assert_eq!(
+        parse_single(
+            &mut p,
+            &base
+                .cat_query_with_head(CatCommand::Raw("ID0891"), 100, &mut head, |_| {})
+                .unwrap()
+        ),
+        CatResponse::Id("08910110")
+    );
+}
+
+struct SimCatPort {
+    base: VirtualBase,
+    head: HeadSession,
+}
+
+impl std::io::Write for SimCatPort {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.base.cat_write(buf);
+        self.base
+            .step_with_head(80, &mut self.head, |_| {})
+            .map_err(std::io::Error::other)?;
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl std::io::Read for SimCatPort {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = self.base.cat_read(buf);
+        if n == 0 {
+            self.base
+                .step_with_head(20, &mut self.head, |_| {})
+                .map_err(std::io::Error::other)?;
+            let m = self.base.cat_read(buf);
+            if m == 0 {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::WouldBlock,
+                    "pending",
+                ));
+            }
+            Ok(m)
+        } else {
+            Ok(n)
+        }
+    }
+}
+
+#[test]
+fn ft891_client_facade_drives_real_stock_main() {
+    let Some(mut base) = VirtualBase::from_default_env().expect("load FT891_MAIN_BIN") else {
+        eprintln!("skipping live Ft891Client RadioSim test (set FT891_MAIN_BIN to enable)");
+        return;
+    };
+    let mut head = HeadSession::new(Version::STOCK);
+    base.step_with_head(5_000, &mut head, |_| {}).unwrap();
+    assert!(head.is_ready());
+
+    let mut rig = ft891_cat::Ft891Client::new(SimCatPort { base, head });
+    assert_eq!(rig.id().unwrap(), "0650");
+    rig.set_vfo_a(14_074_000).unwrap();
+    rig.set_mode(CatMode::Usb).unwrap();
+    rig.set_power(45).unwrap();
+    assert_eq!(rig.vfo_a().unwrap(), 14_074_000);
+    assert_eq!(rig.mode().unwrap(), CatMode::Usb);
+    assert_eq!(rig.power().unwrap(), 45);
+    let info = rig.info().unwrap();
+    assert_eq!(info.freq_hz, 14_074_000);
+    assert_eq!(info.mode, Some(CatMode::Usb));
 }

@@ -8,6 +8,8 @@
 
 #![cfg_attr(not(feature = "std"), no_std)]
 
+#[cfg(feature = "std")]
+pub mod client;
 #[cfg(any(feature = "embedded-io", feature = "embedded-io-async"))]
 pub mod embedded;
 #[cfg(feature = "std")]
@@ -16,6 +18,8 @@ pub mod parser;
 
 use core::fmt::{self, Write};
 
+#[cfg(feature = "std")]
+pub use client::{CatError, Ft891Client, OwnedRadioInfo};
 #[cfg(feature = "embedded-io-async")]
 pub use embedded::AsyncCatTransport;
 #[cfg(any(feature = "embedded-io", feature = "embedded-io-async"))]
@@ -361,6 +365,140 @@ pub enum CatCommand<'a> {
         /// ASCII parameter digits/value (without trailing `;`).
         value: &'a str,
     },
+    /// `AM;` — Store VFO-A into the active memory channel.
+    VfoAToMem,
+    /// `MA;` — Copy active memory channel into VFO-A.
+    MemToVfoA,
+    /// `MC;` — Read active memory channel (`001`..`099`, `501`..`513`, `P1L`..`P9U`, `EMG`).
+    ReadMemChannel,
+    /// `MC<ch3>;` — Select memory channel (3-char ASCII name, e.g. `"001"`).
+    SetMemChannel(&'a str),
+    /// `MR<ch3>;` — Read 25-char memory record.
+    ReadMemory(&'a str),
+    /// `MT<ch3>;` — Read 38-char memory record with 12-char alpha tag.
+    ReadMemoryWithTag(&'a str),
+    /// `CH<0|1>;` — Step memory channel up (`0`) or down (`1`).
+    ChannelStep {
+        /// `false` = up (`CH0;`), `true` = down (`CH1;`).
+        down: bool,
+    },
+    /// `QI;` — QMB Store.
+    QmbStore,
+    /// `QR;` — QMB Recall.
+    QmbRecall,
+    /// `CF0;` — Read clarifier enable state.
+    ReadClarifier,
+    /// `CF0<0|1>0;` — Enable/disable RX clarifier.
+    SetClarifier(bool),
+    /// `RC;` — Clear clarifier offset to 0 Hz.
+    ClarifierClear,
+    /// `RD<0000..9999>;` — Shift clarifier down by `hz` (`0..=9999`).
+    ClarifierDown(u16),
+    /// `RU<0000..9999>;` — Shift clarifier up by `hz` (`0..=9999`).
+    ClarifierUp(u16),
+    /// `CS;` — Read CW Spot state.
+    ReadCwSpot,
+    /// `CS<0|1>;` — Enable/disable CW Spot tone.
+    SetCwSpot(bool),
+    /// `KM<1..5>;` — Read CW keyer text memory channel `1..=5`.
+    ReadKeyerMemory(u8),
+    /// `KM<1..5><text>;` — Write CW keyer text memory channel `1..=5`.
+    WriteKeyerMemory {
+        /// Channel `1..=5`.
+        channel: u8,
+        /// Up to 50 ASCII characters.
+        text: &'a str,
+    },
+    /// `KY<c>;` — Trigger CW keyer memory playback (`'1'..='5'`, `'6'..='9'`, `'A'`).
+    PlayKeyerMemory(char),
+    /// `LM0;` — Read DVS load/record message channel (`0..=5`).
+    ReadLoadMessage,
+    /// `LM0<0..5>;` — Control DVS message recording (`0`=stop, `1..=5`=channel).
+    SetLoadMessage(u8),
+    /// `PB0;` — Read DVS playback channel (`0..=5`).
+    ReadPlayback,
+    /// `PB0<0..5>;` — Control DVS message playback (`0`=stop, `1..=5`=channel).
+    SetPlayback(u8),
+    /// `CN0<0|1>;` — Read CTCSS tone index (`dcs=false`) or DCS code index (`dcs=true`).
+    ReadToneNumber {
+        /// `false` = CTCSS (`0..=49`), `true` = DCS (`0..=103`).
+        dcs: bool,
+    },
+    /// `CN0<0|1><000..103>;` — Set CTCSS tone index (`0..=49`) or DCS code index (`0..=103`).
+    SetToneNumber {
+        /// `false` = CTCSS, `true` = DCS.
+        dcs: bool,
+        /// Table index.
+        index: u8,
+    },
+    /// `CT0;` — Read CTCSS/DCS mode (`0..=3`).
+    ReadCtcssMode,
+    /// `CT0<0..3>;` — Set CTCSS/DCS mode.
+    SetCtcssMode(u8),
+    /// `CO0<0..3>;` — Read Contour (`0`=on/off, `1`=freq) or APF (`2`=on/off, `3`=freq).
+    ReadContourApf(u8),
+    /// `CO0<0..3><nnnn>;` — Set Contour or APF parameter.
+    SetContourApf {
+        /// Sub-parameter `0..=3`.
+        param: u8,
+        /// 4-digit wire value (`0000..=3200`).
+        value: u16,
+    },
+    /// `DA;` — Read display contrast & dimmer levels (`01..=15` each).
+    ReadDimmer,
+    /// `DA<c2><k2><l2><t2>;` — Set contrast, key dimmer, LCD dimmer, TX/BUSY LED dimmer (`1..=15`).
+    SetDimmer {
+        /// Contrast (`1..=15`).
+        contrast: u8,
+        /// Key illumination (`1..=15`).
+        key: u8,
+        /// LCD backlight (`1..=15`).
+        lcd: u8,
+        /// TX/BUSY LED dimmer (`1..=15`).
+        led: u8,
+    },
+    /// `DN;` — Mic/dial step down.
+    MicDown,
+    /// `UP;` — Mic/dial step up.
+    MicUp,
+    /// `ED<0|8><01..99>;` — Step encoder down (`multi=false` → Main dial `0`, `true` → Multi `8`).
+    EncoderDown {
+        /// `false` = Main VFO dial, `true` = `MULTI` knob.
+        multi: bool,
+        /// Step count (`1..=99`).
+        steps: u8,
+    },
+    /// `EU<0|8><01..99>;` — Step encoder up (`multi=false` → Main dial `0`, `true` → Multi `8`).
+    EncoderUp {
+        /// `false` = Main VFO dial, `true` = `MULTI` knob.
+        multi: bool,
+        /// Step count (`1..=99`).
+        steps: u8,
+    },
+    /// `EK;` — Trigger `ENT` key action.
+    EntKey,
+    /// `MS;` — Read active TX meter switch (`0..=4`).
+    ReadMeterSwitch,
+    /// `MS<0..4>;` — Set active TX meter switch (`0`=COMP, `1`=ALC, `2`=PO, `3`=SWR, `4`=ID).
+    SetMeterSwitch(u8),
+    /// `OS0;` — Read repeater shift (`0`=simplex, `1`=`+`, `2`=`-`).
+    ReadRepeaterShift,
+    /// `OS0<0..2>;` — Set repeater shift.
+    SetRepeaterShift(u8),
+    /// `RI<p>;` — Read Radio Information flag (`'0'`=HI-SWR, `'3'`=REC, `'4'`=PLAY, `'A'`=TX, `'B'`=BUSY, `'C'`=SPLIT).
+    ReadRadioInfoFlag(char),
+    /// `RS;` — Read Radio Status (`0`=normal, `1`=menu active).
+    ReadRadioStatus,
+    /// `SC;` — Read Scan state (`0`=off, `1`=up, `2`=down).
+    ReadScan,
+    /// `SC<0..2>;` — Set Scan state (`0`=off, `1`=up, `2`=down).
+    SetScan(u8),
+    /// `TS;` — Read TXW (transmit watch) state.
+    ReadTxWatch,
+    /// `TS<0|1>;` — Enable/disable TXW.
+    SetTxWatch(bool),
+    /// Raw custom ASCII CAT command (without trailing `;`, e.g., `"ID0891"`).
+    Raw(&'a str),
 }
 
 struct SliceWriter<'a> {
@@ -621,6 +759,168 @@ impl CatCommand<'_> {
                 }
                 write!(w, "EX{section:02}{item:02}{value};")
             }
+            Self::VfoAToMem => w.write_str("AM;"),
+            Self::MemToVfoA => w.write_str("MA;"),
+            Self::ReadMemChannel => w.write_str("MC;"),
+            Self::SetMemChannel(ch) => {
+                if ch.len() != 3 {
+                    return None;
+                }
+                write!(w, "MC{ch};")
+            }
+            Self::ReadMemory(ch) => {
+                if ch.len() != 3 {
+                    return None;
+                }
+                write!(w, "MR{ch};")
+            }
+            Self::ReadMemoryWithTag(ch) => {
+                if ch.len() != 3 {
+                    return None;
+                }
+                write!(w, "MT{ch};")
+            }
+            Self::ChannelStep { down } => write!(w, "CH{};", u8::from(down)),
+            Self::QmbStore => w.write_str("QI;"),
+            Self::QmbRecall => w.write_str("QR;"),
+            Self::ReadClarifier => w.write_str("CF0;"),
+            Self::SetClarifier(on) => write!(w, "CF0{}0;", u8::from(on)),
+            Self::ClarifierClear => w.write_str("RC;"),
+            Self::ClarifierDown(hz) => {
+                if hz > 9999 {
+                    return None;
+                }
+                write!(w, "RD{hz:04};")
+            }
+            Self::ClarifierUp(hz) => {
+                if hz > 9999 {
+                    return None;
+                }
+                write!(w, "RU{hz:04};")
+            }
+            Self::ReadCwSpot => w.write_str("CS;"),
+            Self::SetCwSpot(on) => write!(w, "CS{};", u8::from(on)),
+            Self::ReadKeyerMemory(ch) => {
+                if !(1..=5).contains(&ch) {
+                    return None;
+                }
+                write!(w, "KM{ch};")
+            }
+            Self::WriteKeyerMemory { channel, text } => {
+                if !(1..=5).contains(&channel) || text.len() > 50 {
+                    return None;
+                }
+                write!(w, "KM{channel}{text};")
+            }
+            Self::PlayKeyerMemory(ch) => {
+                if !matches!(ch, '1'..='9' | 'A') {
+                    return None;
+                }
+                write!(w, "KY{ch};")
+            }
+            Self::ReadLoadMessage => w.write_str("LM0;"),
+            Self::SetLoadMessage(ch) => {
+                if ch > 5 {
+                    return None;
+                }
+                write!(w, "LM0{ch};")
+            }
+            Self::ReadPlayback => w.write_str("PB0;"),
+            Self::SetPlayback(ch) => {
+                if ch > 5 {
+                    return None;
+                }
+                write!(w, "PB0{ch};")
+            }
+            Self::ReadToneNumber { dcs } => write!(w, "CN0{};", u8::from(dcs)),
+            Self::SetToneNumber { dcs, index } => {
+                if (!dcs && index > 49) || (dcs && index > 103) {
+                    return None;
+                }
+                write!(w, "CN0{}{index:03};", u8::from(dcs))
+            }
+            Self::ReadCtcssMode => w.write_str("CT0;"),
+            Self::SetCtcssMode(mode) => {
+                if mode > 3 {
+                    return None;
+                }
+                write!(w, "CT0{mode};")
+            }
+            Self::ReadContourApf(param) => {
+                if param > 3 {
+                    return None;
+                }
+                write!(w, "CO0{param};")
+            }
+            Self::SetContourApf { param, value } => {
+                if param > 3 || value > 3200 {
+                    return None;
+                }
+                write!(w, "CO0{param}{value:04};")
+            }
+            Self::ReadDimmer => w.write_str("DA;"),
+            Self::SetDimmer {
+                contrast,
+                key,
+                lcd,
+                led,
+            } => {
+                if [contrast, key, lcd, led]
+                    .iter()
+                    .any(|v| !(1..=15).contains(v))
+                {
+                    return None;
+                }
+                write!(w, "DA{contrast:02}{key:02}{lcd:02}{led:02};")
+            }
+            Self::MicDown => w.write_str("DN;"),
+            Self::MicUp => w.write_str("UP;"),
+            Self::EncoderDown { multi, steps } => {
+                if !(1..=99).contains(&steps) {
+                    return None;
+                }
+                let id = if multi { '8' } else { '0' };
+                write!(w, "ED{id}{steps:02};")
+            }
+            Self::EncoderUp { multi, steps } => {
+                if !(1..=99).contains(&steps) {
+                    return None;
+                }
+                let id = if multi { '8' } else { '0' };
+                write!(w, "EU{id}{steps:02};")
+            }
+            Self::EntKey => w.write_str("EK;"),
+            Self::ReadMeterSwitch => w.write_str("MS;"),
+            Self::SetMeterSwitch(m) => {
+                if m > 4 {
+                    return None;
+                }
+                write!(w, "MS{m};")
+            }
+            Self::ReadRepeaterShift => w.write_str("OS0;"),
+            Self::SetRepeaterShift(mode) => {
+                if mode > 2 {
+                    return None;
+                }
+                write!(w, "OS0{mode};")
+            }
+            Self::ReadRadioInfoFlag(code) => {
+                if !matches!(code, '0' | '3' | '4' | 'A' | 'B' | 'C') {
+                    return None;
+                }
+                write!(w, "RI{code};")
+            }
+            Self::ReadRadioStatus => w.write_str("RS;"),
+            Self::ReadScan => w.write_str("SC;"),
+            Self::SetScan(mode) => {
+                if mode > 2 {
+                    return None;
+                }
+                write!(w, "SC{mode};")
+            }
+            Self::ReadTxWatch => w.write_str("TS;"),
+            Self::SetTxWatch(on) => write!(w, "TS{};", u8::from(on)),
+            Self::Raw(raw) => write!(w, "{raw};"),
         };
         res.ok()?;
         Some(w.finish())

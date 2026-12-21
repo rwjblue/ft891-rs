@@ -166,6 +166,69 @@ pub enum CatResponse<'a> {
         /// Raw ASCII value tail.
         value: &'a str,
     },
+    /// `CF0<0|1>0;` — Clarifier enable state.
+    Clarifier(bool),
+    /// `CS<0|1>;` — CW Spot state.
+    CwSpot(bool),
+    /// `CN0<0|1><3 digits>;` — CTCSS tone or DCS code index.
+    ToneNumber {
+        /// `false` = CTCSS, `true` = DCS.
+        dcs: bool,
+        /// Table index.
+        index: u8,
+    },
+    /// `CT0<0..3>;` — CTCSS/DCS mode.
+    CtcssMode(u8),
+    /// `CO0<0..3><4 digits>;` — Contour / APF setting.
+    ContourApf {
+        /// Sub-parameter `0..=3`.
+        param: u8,
+        /// Wire value.
+        value: u16,
+    },
+    /// `DA<c2><k2><l2><t2>;` — Display contrast and dimmers (`1..=15`).
+    Dimmer {
+        /// Contrast.
+        contrast: u8,
+        /// Key illumination.
+        key: u8,
+        /// LCD backlight.
+        lcd: u8,
+        /// TX/BUSY LED dimmer.
+        led: u8,
+    },
+    /// `KM<1..5><text>;` — CW keyer memory text.
+    KeyerMemory {
+        /// Channel `1..=5`.
+        channel: u8,
+        /// Text content.
+        text: &'a str,
+    },
+    /// `LM0<0..5>;` — DVS load/record message state.
+    LoadMessage(u8),
+    /// `PB0<0..5>;` — DVS playback state.
+    Playback(u8),
+    /// `MC<ch3>;` — Active memory channel name.
+    MemChannel(&'a str),
+    /// `MR<25 chars>;` — Memory channel record.
+    Memory(RadioInfo<'a>),
+    /// `MS<0..4>;` — Active TX meter switch.
+    MeterSwitch(u8),
+    /// `OS0<0..2>;` — Repeater shift (`0`=simplex, `1`=`+`, `2`=`-`).
+    RepeaterShift(u8),
+    /// `RI<p><0|1>;` — Radio Info flag (`'0'`=HI-SWR, `'3'`=REC, `'4'`=PLAY, `'A'`=TX, `'B'`=BUSY, `'C'`=SPLIT).
+    RadioInfoFlag {
+        /// Flag selector character.
+        code: char,
+        /// Active state.
+        active: bool,
+    },
+    /// `RS<0|1>;` — Radio status (`false`=normal, `true`=menu active).
+    RadioStatus(bool),
+    /// `SC<0..2>;` — Scan state (`0`=off, `1`=up, `2`=down).
+    Scan(u8),
+    /// `TS<0|1>;` — TXW state.
+    TxWatch(bool),
     /// Any other valid `;`-terminated ASCII reply (without the trailing `;`).
     Raw(&'a str),
 }
@@ -556,6 +619,114 @@ fn decode_response(line: &str) -> CatResponse<'_> {
             item,
             value: &rest[4..],
         };
+    }
+    if let Some(rest) = line.strip_prefix("CF0")
+        && rest.len() == 2
+        && let Some(b) = parse_bool01(&rest[0..1])
+    {
+        return CatResponse::Clarifier(b);
+    }
+    if let Some(rest) = line.strip_prefix("CS")
+        && let Some(b) = parse_bool01(rest)
+    {
+        return CatResponse::CwSpot(b);
+    }
+    if let Some(rest) = line.strip_prefix("CN0")
+        && rest.len() == 4
+        && let (Some(dcs), Some(index)) = (parse_bool01(&rest[0..1]), parse_u8_ascii(&rest[1..4]))
+    {
+        return CatResponse::ToneNumber { dcs, index };
+    }
+    if let Some(rest) = line.strip_prefix("CT0")
+        && let Some(v) = parse_u8_ascii(rest)
+    {
+        return CatResponse::CtcssMode(v);
+    }
+    if let Some(rest) = line.strip_prefix("CO0")
+        && rest.len() == 5
+        && let (Some(param), Some(value)) =
+            (parse_u8_ascii(&rest[0..1]), parse_u16_ascii(&rest[1..5]))
+    {
+        return CatResponse::ContourApf { param, value };
+    }
+    if let Some(rest) = line.strip_prefix("DA")
+        && rest.len() == 8
+        && let (Some(contrast), Some(key), Some(lcd), Some(led)) = (
+            parse_u8_ascii(&rest[0..2]),
+            parse_u8_ascii(&rest[2..4]),
+            parse_u8_ascii(&rest[4..6]),
+            parse_u8_ascii(&rest[6..8]),
+        )
+    {
+        return CatResponse::Dimmer {
+            contrast,
+            key,
+            lcd,
+            led,
+        };
+    }
+    if let Some(rest) = line.strip_prefix("KM")
+        && !rest.is_empty()
+        && let Some(channel) = parse_u8_ascii(&rest[0..1])
+    {
+        return CatResponse::KeyerMemory {
+            channel,
+            text: &rest[1..],
+        };
+    }
+    if let Some(rest) = line.strip_prefix("LM0")
+        && let Some(v) = parse_u8_ascii(rest)
+    {
+        return CatResponse::LoadMessage(v);
+    }
+    if let Some(rest) = line.strip_prefix("PB0")
+        && let Some(v) = parse_u8_ascii(rest)
+    {
+        return CatResponse::Playback(v);
+    }
+    if let Some(rest) = line.strip_prefix("MC")
+        && rest.len() == 3
+    {
+        return CatResponse::MemChannel(rest);
+    }
+    if let Some(rest) = line.strip_prefix("MR")
+        && let Some(info) = parse_radio_info(rest)
+    {
+        return CatResponse::Memory(info);
+    }
+    if let Some(rest) = line.strip_prefix("MS")
+        && let Some(v) = parse_u8_ascii(rest)
+    {
+        return CatResponse::MeterSwitch(v);
+    }
+    if let Some(rest) = line.strip_prefix("OS0")
+        && let Some(v) = parse_u8_ascii(rest)
+    {
+        return CatResponse::RepeaterShift(v);
+    }
+    if let Some(rest) = line.strip_prefix("RI")
+        && rest.len() == 2
+        && let Some(active) = parse_bool01(&rest[1..2])
+    {
+        return CatResponse::RadioInfoFlag {
+            code: rest.as_bytes()[0] as char,
+            active,
+        };
+    }
+    if let Some(rest) = line.strip_prefix("RS")
+        && let Some(b) = parse_bool01(rest)
+    {
+        return CatResponse::RadioStatus(b);
+    }
+    if let Some(rest) = line.strip_prefix("SC")
+        && let Some(v) = parse_u8_ascii(rest)
+    {
+        return CatResponse::Scan(v);
+    }
+    if let Some(rest) = line.strip_prefix("TS")
+        && let Some(b) = parse_bool01(rest)
+    {
+        return CatResponse::TxWatch(b);
     }
     CatResponse::Raw(line)
 }
