@@ -10,6 +10,12 @@ rust-version.workspace = true
 [features]
 default = ["std"]
 std = []
+embedded-io = ["dep:embedded-io"]
+embedded-io-async = ["dep:embedded-io-async"]
+
+[dependencies]
+embedded-io = { version = "0.7", optional = true }
+embedded-io-async = { version = "0.7", optional = true }
 
 [lints]
 workspace = true

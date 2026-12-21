@@ -19,6 +19,8 @@
 
 #![cfg_attr(not(feature = "std"), no_std)]
 
+#[cfg(any(feature = "embedded-io", feature = "embedded-io-async"))]
+pub mod embedded;
 #[cfg(feature = "std")]
 pub mod io;
 pub mod keys;
@@ -26,9 +28,14 @@ pub mod mock;
 pub mod parser;
 pub mod rx;
 pub mod session;
+pub mod state;
 pub mod tx;
 pub mod wire;
 
+#[cfg(feature = "embedded-io-async")]
+pub use embedded::AsyncHeadTransport;
+#[cfg(feature = "embedded-io")]
+pub use embedded::EmbeddedHeadTransport;
 #[cfg(feature = "std")]
 pub use io::{HeadTransport, SplitIo};
 pub use keys::{Key, KeyMask};
@@ -41,6 +48,7 @@ pub use rx::{
     StartupMessageScreen, TextEditScreen, TxMeterScale, VersionInfoScreen,
 };
 pub use session::HeadSession;
+pub use state::{DirtyFlags, MenuRowBuf, QuickRowBuf, RadioState, ScreenView};
 pub use tx::{ControlReport, EncoderReport, ReadyFrame, Version};
 pub use wire::{
     ACK, BAUD_RATE, DSP_WRITE_BLINK, DSP_WRITE_SYNC, MAX_HEAD_FRAME_WIRE_LEN,

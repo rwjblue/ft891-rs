@@ -8,12 +8,20 @@
 
 #![cfg_attr(not(feature = "std"), no_std)]
 
+#[cfg(any(feature = "embedded-io", feature = "embedded-io-async"))]
+pub mod embedded;
 #[cfg(feature = "std")]
 pub mod io;
 pub mod parser;
 
 use core::fmt::{self, Write};
 
+#[cfg(feature = "embedded-io-async")]
+pub use embedded::AsyncCatTransport;
+#[cfg(any(feature = "embedded-io", feature = "embedded-io-async"))]
+pub use embedded::EmbeddedCatError;
+#[cfg(feature = "embedded-io")]
+pub use embedded::EmbeddedCatTransport;
 #[cfg(feature = "std")]
 pub use io::{CatTransport, SplitIo};
 pub use parser::{CatEvent, CatParser, CatResponse, RadioInfo};
