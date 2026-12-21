@@ -445,3 +445,37 @@ fn main() -> ExitCode {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn self_test_records_and_replays_clean_jsonl_capture() {
+        let tmp = env::temp_dir().join(format!("ft891-probe-test-{}.jsonl", std::process::id()));
+        let tmp_str = tmp.to_str().unwrap();
+
+        run_self_test(Some(tmp_str), false).unwrap();
+
+        let file = File::open(&tmp).unwrap();
+        let mut tap = PassiveTap::new();
+        let mut lat = LatencyStats::default();
+        let mut records = 0usize;
+        for line in BufReader::new(file).lines() {
+            let line = line.unwrap();
+            if let Some(rec) = parse_capture_line(&line) {
+                records += 1;
+                process_chunk(&mut tap, &mut lat, &rec, false);
+            }
+        }
+        let _ = std::fs::remove_file(&tmp);
+
+        assert!(records >= 4, "expected captured wire chunks, got {records}");
+        assert!(tap.stats().main_frames >= 2);
+        assert!(tap.stats().head_frames >= 1);
+        assert!(tap.stats().head_acks >= 2);
+        assert_eq!(tap.stats().checksum_errors, 0);
+        assert_eq!(lat.over_budget, 0);
+        assert_ne!(lat.samples_us.len(), 0);
+    }
+}

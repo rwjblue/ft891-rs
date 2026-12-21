@@ -535,4 +535,85 @@ mod tests {
         );
         assert_eq!(handle_rigctld_line("q", &mut rig), None);
     }
+
+    fn send_recv(stream: &mut TcpStream, reader: &mut BufReader<TcpStream>, cmd: &str) -> String {
+        stream.write_all(cmd.as_bytes()).unwrap();
+        stream.write_all(b"\n").unwrap();
+        stream.flush().unwrap();
+        let mut line = String::new();
+        reader.read_line(&mut line).unwrap();
+        line
+    }
+
+    #[test]
+    fn tcp_rigctld_multiplexes_multiple_clients_against_mock() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let shared: Arc<Mutex<Box<dyn RigBackend>>> =
+            Arc::new(Mutex::new(Box::new(MockRig::default())));
+
+        let server_rig = Arc::clone(&shared);
+        let server = thread::spawn(move || {
+            for stream in listener.incoming().take(2).flatten() {
+                let rig = Arc::clone(&server_rig);
+                thread::spawn(move || handle_client(stream, &rig));
+            }
+        });
+
+        let mut c1 = TcpStream::connect(addr).unwrap();
+        let mut r1 = BufReader::new(c1.try_clone().unwrap());
+        let mut c2 = TcpStream::connect(addr).unwrap();
+        let mut r2 = BufReader::new(c2.try_clone().unwrap());
+
+        assert_eq!(send_recv(&mut c1, &mut r1, "F 14250000"), "RPRT 0\n");
+        assert_eq!(send_recv(&mut c2, &mut r2, "f"), "14250000\n");
+        assert_eq!(send_recv(&mut c2, &mut r2, "L RFPOWER 0.40"), "RPRT 0\n");
+        assert_eq!(send_recv(&mut c1, &mut r1, "l RFPOWER"), "0.40\n");
+        assert_eq!(send_recv(&mut c1, &mut r1, "w ID;"), "ID0650;\n");
+
+        c1.write_all(b"q\n").unwrap();
+        c2.write_all(b"q\n").unwrap();
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn tcp_rigctld_drives_real_stock_main_over_loopback() {
+        let Some(mut base) = VirtualBase::from_default_env().expect("load FT891_MAIN_BIN") else {
+            eprintln!("skipping live TCP rigctld RadioSim test (set FT891_MAIN_BIN to enable)");
+            return;
+        };
+        let mut head = HeadSession::new(Version::STOCK);
+        base.step_with_head(5_000, &mut head, |_| {}).unwrap();
+        assert!(head.is_ready());
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let shared: Arc<Mutex<Box<dyn RigBackend>>> = Arc::new(Mutex::new(Box::new(SimRig {
+            client: Ft891Client::new(SimCatPort { base, head }),
+        })));
+
+        let server_rig = Arc::clone(&shared);
+        let server = thread::spawn(move || {
+            if let Ok((stream, _)) = listener.accept() {
+                handle_client(stream, &server_rig);
+            }
+        });
+
+        let mut c = TcpStream::connect(addr).unwrap();
+        let mut r = BufReader::new(c.try_clone().unwrap());
+
+        assert_eq!(send_recv(&mut c, &mut r, "F 14250000"), "RPRT 0\n");
+        assert_eq!(send_recv(&mut c, &mut r, "M USB 2400"), "RPRT 0\n");
+        assert_eq!(send_recv(&mut c, &mut r, "L RFPOWER 0.45"), "RPRT 0\n");
+        assert_eq!(send_recv(&mut c, &mut r, "f"), "14250000\n");
+        assert_eq!(send_recv(&mut c, &mut r, "m"), "USB\n");
+        let mut bw = String::new();
+        r.read_line(&mut bw).unwrap();
+        assert_eq!(bw, "2400\n");
+        assert_eq!(send_recv(&mut c, &mut r, "l RFPOWER"), "0.45\n");
+        assert_eq!(send_recv(&mut c, &mut r, "w ID;"), "ID0650;\n");
+
+        c.write_all(b"q\n").unwrap();
+        server.join().unwrap();
+    }
 }

@@ -34,7 +34,7 @@ if [[ -z "${FT891_MAIN_BIN:-}" ]]; then
   echo "Set FT891_MAIN_BIN=/path/to/AH065_M_V0110.bin (or .SFL) to run live RadioSim tests" >&2
   exit 1
 fi
-cargo test -p ft891-radiosim -p ft891-demo-head -- --nocapture
+cargo test -p ft891-radiosim -p ft891-demo-head -p ft891-catd -p ft891-probe -- --nocapture
 """
 
 [tasks.sync-radiosim]
