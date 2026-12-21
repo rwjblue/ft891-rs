@@ -95,6 +95,24 @@ void sim_set_ptt(struct ft891_board *b, int mic_ptt)
     ft891_board_set_ptt(b, mic_ptt, 0);
 }
 
+void sim_set_meters(struct ft891_board *b,
+                    uint8_t smeter_raw,
+                    uint8_t vdd_adc,
+                    uint8_t fwd_power_adc,
+                    uint8_t rev_power_adc,
+                    uint8_t alc_adc,
+                    uint8_t id_adc,
+                    uint8_t tx_comp_raw)
+{
+    ft891_board_set_meters(b, smeter_raw, vdd_adc, fwd_power_adc, rev_power_adc,
+                           alc_adc, id_adc, tx_comp_raw);
+}
+
+void sim_set_rf_scope(struct ft891_board *b, int enabled)
+{
+    ft891_board_set_rf_scope(b, enabled);
+}
+
 uint8_t sim_read_main_ram(const struct ft891_board *b, uint32_t addr)
 {
     return ft891_board_read_main_ram(b, addr);

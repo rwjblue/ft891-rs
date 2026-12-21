@@ -82,6 +82,39 @@ impl From<std::io::Error> for SimError {
     }
 }
 
+/// Virtual analog meter inputs passed to [`VirtualBase::set_meters`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Meters {
+    /// RX S-meter raw DSP reading (`0..=255`).
+    pub smeter_raw: u8,
+    /// DC supply voltage ADC reading (`0..=255`; `0x8a` / `138` ≈ `13.8 V` with default calibration).
+    pub vdd_adc: u8,
+    /// Forward RF power ADC reading (`0..=255`).
+    pub fwd_power_adc: u8,
+    /// Reflected RF power ADC reading (`0..=255`).
+    pub rev_power_adc: u8,
+    /// ALC ADC reading (`0..=255`).
+    pub alc_adc: u8,
+    /// PA drain current `ID` ADC reading (`0..=255`).
+    pub id_adc: u8,
+    /// TX speech processor `COMP` DSP reading (`0..=255`).
+    pub tx_comp_raw: u8,
+}
+
+impl Default for Meters {
+    fn default() -> Self {
+        Self {
+            smeter_raw: 53,
+            vdd_adc: 0x8a,
+            fwd_power_adc: 0x80,
+            rev_power_adc: 0x08,
+            alc_adc: 0x40,
+            id_adc: 0x50,
+            tx_comp_raw: 0,
+        }
+    }
+}
+
 #[repr(C)]
 struct Ft891Board {
     _private: [u8; 0],
@@ -97,6 +130,17 @@ unsafe extern "C" {
     fn sim_cat_read(b: *mut Ft891Board, out: *mut u8, max_len: usize) -> usize;
     fn sim_set_power_key(b: *mut Ft891Board, pressed: i32);
     fn sim_set_ptt(b: *mut Ft891Board, mic_ptt: i32);
+    fn sim_set_meters(
+        b: *mut Ft891Board,
+        smeter_raw: u8,
+        vdd_adc: u8,
+        fwd_power_adc: u8,
+        rev_power_adc: u8,
+        alc_adc: u8,
+        id_adc: u8,
+        tx_comp_raw: u8,
+    );
+    fn sim_set_rf_scope(b: *mut Ft891Board, enabled: i32);
     fn sim_read_main_ram(b: *const Ft891Board, addr: u32) -> u8;
     fn sim_panel_powered(b: *const Ft891Board) -> i32;
 }
@@ -211,6 +255,28 @@ impl VirtualBase {
     /// Sets the microphone PTT input (`true` = keyed).
     pub fn set_ptt(&mut self, keyed: bool) {
         unsafe { sim_set_ptt(self.board, i32::from(keyed)) };
+    }
+
+    /// Sets virtual RX/TX meter and supply-voltage ADC/DSP inputs for testing custom gauges
+    /// and `HI-SWR` / meter overlays.
+    pub fn set_meters(&mut self, meters: Meters) {
+        unsafe {
+            sim_set_meters(
+                self.board,
+                meters.smeter_raw,
+                meters.vdd_adc,
+                meters.fwd_power_adc,
+                meters.rev_power_adc,
+                meters.alc_adc,
+                meters.id_adc,
+                meters.tx_comp_raw,
+            );
+        }
+    }
+
+    /// Enables or disables synthetic HF band signals on `MAIN AN3` during `0x21` scope sweeps.
+    pub fn set_rf_scope(&mut self, enabled: bool) {
+        unsafe { sim_set_rf_scope(self.board, i32::from(enabled)) };
     }
 
     /// Reads one byte from MAIN's internal 40 KiB RAM (`0xff2000..=0xffbfff`).
