@@ -8,10 +8,14 @@
 
 #![cfg_attr(not(feature = "std"), no_std)]
 
+#[cfg(feature = "std")]
+pub mod io;
 pub mod parser;
 
 use core::fmt::{self, Write};
 
+#[cfg(feature = "std")]
+pub use io::{CatTransport, SplitIo};
 pub use parser::{CatEvent, CatParser, CatResponse, RadioInfo};
 
 /// Default factory CAT baud rate (Menu `05-06 CAT RATE`, 8N2).

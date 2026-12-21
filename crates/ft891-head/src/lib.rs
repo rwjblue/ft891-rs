@@ -19,6 +19,8 @@
 
 #![cfg_attr(not(feature = "std"), no_std)]
 
+#[cfg(feature = "std")]
+pub mod io;
 pub mod keys;
 pub mod mock;
 pub mod parser;
@@ -27,6 +29,8 @@ pub mod session;
 pub mod tx;
 pub mod wire;
 
+#[cfg(feature = "std")]
+pub use io::{HeadTransport, SplitIo};
 pub use keys::{Key, KeyMask};
 pub use mock::MockBase;
 pub use parser::{ParseEvent, Parser};
