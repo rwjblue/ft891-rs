@@ -1,139 +1,342 @@
-//! Interactive terminal custom FT-891 control head.
+//! Full-screen `ratatui` terminal radio and custom FT-891 control head.
 //!
-//! Renders the `#![no_std]` [`ft891_demo_head::DemoHeadApp`] display model in your terminal
-//! against either:
-//! - Pure-Rust [`ft891_head::MockBase`] (default when `FT891_MAIN_BIN` is unset or `--mock` is passed)
-//! - Real stock `MAIN 01-10` firmware via [`ft891_radiosim::VirtualBase`] (when `FT891_MAIN_BIN` is
-//!   set or `--main <path>` is passed)
+//! Supports four backends from one binary:
+//! - `--mock` (pure-Rust `MockBase`, default when `FT891_MAIN_BIN` is unset)
+//! - `--main <AH065_M_V0110.SFL|.bin>` (or `FT891_MAIN_BIN` env) — live stock `MAIN 01-10` in `RadioSim`
+//! - `--cat <serial-port>` (`--baud 38400`) — control any unmodified stock FT-891 via rear USB CAT
+//! - `--panel <serial-port>` (`--passive` for zero-TX tap) — live `115,200 8N2` head UART
 //!
-//! Supports both an interactive prompt and non-interactive `--script "cmd1,cmd2,..."` playback.
+//! Pass `--script "pota,smeter 220,scope,q"` for non-interactive rendering via `TestBackend`.
 
 use std::env;
-use std::fmt::Write as _;
-use std::io::{self, BufRead, Write};
+use std::io;
 use std::process::ExitCode;
+use std::time::Duration;
 
-use ft891_demo_head::{ActiveScreen, DemoHeadApp, DisplayModel};
-use ft891_head::{Key, MockBase, TxMeterScale};
+use crossterm::event::{self, Event, KeyCode, KeyEventKind};
+use crossterm::terminal::{
+    EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
+};
+use ft891_cat::{CatCommand, CatMode, Ft891Client};
+use ft891_head::{
+    BAUD_RATE, HeadSession, HeadTransport, Key, LedState, MockBase, OperatingMode, PassiveTap,
+    RadioState, ScreenView, TxMeterScale, Version,
+};
 use ft891_radiosim::{Meters, VirtualBase};
+use ratatui::Terminal;
+use ratatui::backend::{CrosstermBackend, TestBackend};
+use ratatui::layout::{Constraint, Direction, Layout};
+use ratatui::style::{Color, Modifier, Style};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Block, Borders, Gauge, Paragraph, Sparkline};
+use serialport::{DataBits, Parity, SerialPort, StopBits};
 
-enum Backend {
+enum RadioBackend {
     Mock {
         base: Box<MockBase>,
+        head: Box<HeadSession>,
         ptt: bool,
     },
     RadioSim {
         base: Box<VirtualBase>,
+        head: Box<HeadSession>,
         ptt: bool,
         meters: Meters,
     },
+    CatSerial {
+        client: Box<Ft891Client<Box<dyn SerialPort>>>,
+        port_name: String,
+        ptt: bool,
+    },
+    PanelActive {
+        transport: Box<HeadTransport<Box<dyn SerialPort>>>,
+        port_name: String,
+    },
+    PanelPassive {
+        port: Box<dyn SerialPort>,
+        tap: Box<PassiveTap>,
+        port_name: String,
+    },
 }
 
-impl Backend {
-    fn label(&self) -> &'static str {
+fn cat_mode_to_operating(m: CatMode) -> OperatingMode {
+    match m {
+        CatMode::Lsb => OperatingMode::Lsb,
+        CatMode::Usb => OperatingMode::Usb,
+        CatMode::Cwu => OperatingMode::Cwu,
+        CatMode::Cwl => OperatingMode::Cwl,
+        CatMode::Am | CatMode::AmN => OperatingMode::Am,
+        CatMode::Fm | CatMode::FmN => OperatingMode::Fm,
+        CatMode::RttyL => OperatingMode::RttyL,
+        CatMode::RttyU => OperatingMode::RttyU,
+        CatMode::DataL => OperatingMode::DataL,
+        CatMode::DataU => OperatingMode::DataU,
+    }
+}
+
+impl RadioBackend {
+    fn label(&self) -> String {
         match self {
-            Self::Mock { .. } => "MockBase (pure Rust)",
-            Self::RadioSim { .. } => "RadioSim (real stock MAIN 01-10)",
+            Self::Mock { .. } => "MockBase (pure Rust)".to_string(),
+            Self::RadioSim { .. } => "RadioSim (real stock MAIN 01-10)".to_string(),
+            Self::CatSerial { port_name, .. } => format!("USB CAT ({port_name})"),
+            Self::PanelActive { port_name, .. } => format!("Panel Head UART ({port_name})"),
+            Self::PanelPassive { port_name, .. } => format!("Passive Wire Tap ({port_name})"),
         }
     }
 
-    fn step(&mut self, ms: u32, app: &mut DemoHeadApp) -> Result<(), String> {
-        let mut cat_buf = [0u8; 64];
-        let pending = app.take_cat_tx(&mut cat_buf);
-        if !pending.is_empty()
-            && let Self::RadioSim { base, .. } = self
-        {
-            for chunk in pending.split_inclusive(|&b| b == b';') {
-                base.cat_write(chunk);
-                base.step_with_head(80, &mut app.session, |f| app.display.apply_frame(f))
-                    .map_err(|e| e.to_string())?;
-            }
-        }
+    fn link_ready(&self) -> bool {
         match self {
-            Self::Mock { base, .. } => {
-                base.step_with_head(ms, &mut app.session, |f| app.display.apply_frame(f));
+            Self::Mock { head, .. } | Self::RadioSim { head, .. } => head.is_ready(),
+            Self::CatSerial { .. } => true,
+            Self::PanelActive { transport, .. } => transport.session().is_ready(),
+            Self::PanelPassive { tap, .. } => tap.stats().main_frames > 0,
+        }
+    }
+
+    fn step(&mut self, ms: u32, radio: &mut RadioState) -> Result<(), String> {
+        match self {
+            Self::Mock { base, head, .. } => {
+                base.step_with_head(ms, head, |f| {
+                    radio.apply(f);
+                });
                 Ok(())
             }
-            Self::RadioSim { base, .. } => base
-                .step_with_head(ms, &mut app.session, |f| app.display.apply_frame(f))
+            Self::RadioSim { base, head, .. } => base
+                .step_with_head(ms, head, |f| {
+                    radio.apply(f);
+                })
                 .map_err(|e| e.to_string()),
+            Self::CatSerial { client, .. } => {
+                if let Ok(info) = client.info() {
+                    radio.main_freq_hz = Some(info.freq_hz);
+                    radio.main_mode = info.mode.map(cat_mode_to_operating);
+                }
+                if let Ok(sm) = client.s_meter() {
+                    radio.meter_value = sm;
+                }
+                if let Ok(tx) = client.tx() {
+                    radio.leds = LedState(if tx != 0 { 0x40 } else { 0x00 });
+                    radio.meter_mode.is_tx = tx != 0;
+                }
+                if let Ok(lk) = client.lock() {
+                    radio.dial_locked = lk;
+                }
+                Ok(())
+            }
+            Self::PanelActive { transport, .. } => {
+                transport
+                    .step(ms, |f| {
+                        radio.apply(f);
+                    })
+                    .map_err(|e| e.to_string())?;
+                Ok(())
+            }
+            Self::PanelPassive { port, tap, .. } => {
+                let mut buf = [0u8; 256];
+                match port.read(&mut buf) {
+                    Ok(n) => {
+                        for &b in &buf[..n] {
+                            let _ = tap.feed_main_byte(b);
+                        }
+                        *radio = tap.state().clone();
+                    }
+                    Err(e)
+                        if matches!(
+                            e.kind(),
+                            io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+                        ) => {}
+                    Err(e) => return Err(e.to_string()),
+                }
+                Ok(())
+            }
         }
     }
 
-    fn tap_key(&mut self, app: &mut DemoHeadApp, key: Key, settle_ms: u32) -> Result<(), String> {
-        app.on_panel_key(key, true);
-        self.step(60, app)?;
-        app.on_panel_key(key, false);
-        self.step(settle_ms, app)
+    fn turn_vfo(&mut self, delta: i32, radio: &mut RadioState) -> Result<(), String> {
+        match self {
+            Self::Mock { head, .. } | Self::RadioSim { head, .. } => {
+                head.turn_main_dial(delta);
+                self.step(150, radio)
+            }
+            Self::PanelActive { transport, .. } => {
+                transport.session_mut().turn_main_dial(delta);
+                self.step(20, radio)
+            }
+            Self::CatSerial { client, .. } => {
+                let cur = radio.main_freq_hz.unwrap_or(14_074_000);
+                let next = (i64::from(cur) + i64::from(delta) * 100).clamp(30_000, 56_000_000);
+                client.set_vfo_a(next as u32).map_err(|e| e.to_string())?;
+                self.step(20, radio)
+            }
+            Self::PanelPassive { .. } => Ok(()),
+        }
     }
 
-    fn hold_key(&mut self, app: &mut DemoHeadApp, key: Key, hold_ms: u32) -> Result<(), String> {
-        app.on_panel_key(key, true);
-        self.step(hold_ms, app)?;
-        app.on_panel_key(key, false);
-        self.step(200, app)
+    fn turn_multi(&mut self, delta: i32, radio: &mut RadioState) -> Result<(), String> {
+        match self {
+            Self::Mock { head, .. } | Self::RadioSim { head, .. } => {
+                head.turn_multi(delta);
+                self.step(200, radio)
+            }
+            Self::PanelActive { transport, .. } => {
+                transport.session_mut().turn_multi(delta);
+                self.step(20, radio)
+            }
+            Self::CatSerial { .. } | Self::PanelPassive { .. } => Ok(()),
+        }
     }
 
-    fn toggle_lock(&mut self, app: &mut DemoHeadApp) -> Result<(), String> {
+    fn tap_key(&mut self, key: Key, settle_ms: u32, radio: &mut RadioState) -> Result<(), String> {
+        match self {
+            Self::Mock { head, .. } | Self::RadioSim { head, .. } => {
+                head.set_key(key, true);
+                self.step(60, radio)?;
+                if let Self::Mock { head, .. } | Self::RadioSim { head, .. } = self {
+                    head.set_key(key, false);
+                }
+                self.step(settle_ms, radio)
+            }
+            Self::PanelActive { transport, .. } => {
+                transport.session_mut().set_key(key, true);
+                transport.flush_tx().map_err(|e| e.to_string())?;
+                std::thread::sleep(Duration::from_millis(60));
+                transport.session_mut().set_key(key, false);
+                transport.flush_tx().map_err(|e| e.to_string())?;
+                Ok(())
+            }
+            Self::CatSerial { .. } | Self::PanelPassive { .. } => Ok(()),
+        }
+    }
+
+    fn hold_key(&mut self, key: Key, hold_ms: u32, radio: &mut RadioState) -> Result<(), String> {
+        match self {
+            Self::Mock { head, .. } | Self::RadioSim { head, .. } => {
+                head.set_key(key, true);
+                self.step(hold_ms, radio)?;
+                if let Self::Mock { head, .. } | Self::RadioSim { head, .. } = self {
+                    head.set_key(key, false);
+                }
+                self.step(200, radio)
+            }
+            Self::PanelActive { transport, .. } => {
+                transport.session_mut().set_key(key, true);
+                transport.flush_tx().map_err(|e| e.to_string())?;
+                std::thread::sleep(Duration::from_millis(u64::from(hold_ms)));
+                transport.session_mut().set_key(key, false);
+                transport.flush_tx().map_err(|e| e.to_string())?;
+                Ok(())
+            }
+            Self::CatSerial { .. } | Self::PanelPassive { .. } => Ok(()),
+        }
+    }
+
+    fn toggle_lock(&mut self, radio: &mut RadioState) -> Result<(), String> {
         match self {
             Self::Mock { base, .. } => {
                 base.toggle_lock();
-                self.step(100, app)
+                self.step(100, radio)
             }
-            Self::RadioSim { base, .. } => {
+            Self::RadioSim { base, head, .. } => {
                 base.set_power_key(true);
-                base.step_with_head(80, &mut app.session, |f| app.display.apply_frame(f))
-                    .map_err(|e| e.to_string())?;
+                base.step_with_head(80, head, |f| {
+                    radio.apply(f);
+                })
+                .map_err(|e| e.to_string())?;
                 base.set_power_key(false);
-                base.step_with_head(200, &mut app.session, |f| app.display.apply_frame(f))
-                    .map_err(|e| e.to_string())
+                base.step_with_head(200, head, |f| {
+                    radio.apply(f);
+                })
+                .map_err(|e| e.to_string())
             }
+            Self::CatSerial { client, .. } => {
+                client
+                    .set_lock(!radio.dial_locked)
+                    .map_err(|e| e.to_string())?;
+                self.step(20, radio)
+            }
+            Self::PanelActive { .. } | Self::PanelPassive { .. } => Ok(()),
         }
     }
 
-    fn toggle_ptt(&mut self, app: &mut DemoHeadApp) -> Result<(), String> {
+    fn toggle_ptt(&mut self, radio: &mut RadioState) -> Result<(), String> {
         match self {
-            Self::Mock { base, ptt } => {
+            Self::Mock { base, ptt, .. } => {
                 *ptt = !*ptt;
                 base.set_ptt(*ptt);
-                if *ptt {
-                    base.set_meter_value(160);
-                } else {
-                    base.set_meter_value(40);
-                }
+                base.set_meter_value(if *ptt { 160 } else { 40 });
+                self.step(250, radio)
             }
             Self::RadioSim { base, ptt, .. } => {
                 *ptt = !*ptt;
                 base.set_ptt(*ptt);
+                self.step(250, radio)
             }
+            Self::CatSerial { client, ptt, .. } => {
+                *ptt = !*ptt;
+                client.set_tx(*ptt).map_err(|e| e.to_string())?;
+                self.step(20, radio)
+            }
+            Self::PanelActive { .. } | Self::PanelPassive { .. } => Ok(()),
         }
-        self.step(250, app)
     }
 
-    fn set_smeter(&mut self, value: u8, app: &mut DemoHeadApp) -> Result<(), String> {
+    fn set_smeter(&mut self, value: u8, radio: &mut RadioState) -> Result<(), String> {
         match self {
             Self::Mock { base, .. } => {
                 base.set_meter_value(value);
                 base.set_busy(value > 20);
-                self.step(100, app)
+                self.step(100, radio)
             }
             Self::RadioSim { base, meters, .. } => {
                 meters.smeter_raw = value;
                 base.set_meters(*meters);
-                self.step(400, app)
+                self.step(400, radio)
             }
+            Self::CatSerial { .. } | Self::PanelActive { .. } | Self::PanelPassive { .. } => Ok(()),
+        }
+    }
+
+    fn apply_pota_preset(&mut self, radio: &mut RadioState) -> Result<(), String> {
+        match self {
+            Self::RadioSim { base, head, .. } => {
+                for cmd in [
+                    CatCommand::SetVfoA(14_250_000),
+                    CatCommand::SetMode(CatMode::Usb),
+                    CatCommand::SetPower(50),
+                ] {
+                    base.cat_send(cmd).map_err(|e| e.to_string())?;
+                    base.step_with_head(80, head, |f| {
+                        radio.apply(f);
+                    })
+                    .map_err(|e| e.to_string())?;
+                }
+                self.step(200, radio)
+            }
+            Self::CatSerial { client, .. } => {
+                client.set_vfo_a(14_250_000).map_err(|e| e.to_string())?;
+                client.set_mode(CatMode::Usb).map_err(|e| e.to_string())?;
+                client.set_power(50).map_err(|e| e.to_string())?;
+                self.step(20, radio)
+            }
+            Self::Mock { base, .. } => {
+                base.set_vfo_a_hz(14_250_000);
+                base.set_mode(OperatingMode::Usb);
+                self.step(100, radio)
+            }
+            Self::PanelActive { .. } | Self::PanelPassive { .. } => Ok(()),
         }
     }
 }
 
 fn format_freq(hz: Option<u32>) -> String {
     match hz {
-        Some(f) => {
-            let mhz = f / 1_000_000;
-            let khz = (f / 1_000) % 1_000;
-            let rem = f % 1_000;
-            format!("{mhz:>2}.{khz:03}.{rem:03} MHz")
-        }
+        Some(f) => format!(
+            "{:>2}.{:03}.{:03} MHz",
+            f / 1_000_000,
+            (f / 1_000) % 1_000,
+            f % 1_000
+        ),
         None => "--.---.--- MHz".to_string(),
     }
 }
@@ -153,349 +356,416 @@ fn clean_ascii(bytes: &[u8]) -> String {
         .to_string()
 }
 
-fn meter_bar(value: u8, width: usize) -> String {
-    let filled = (usize::from(value) * width) / 255;
-    let mut s = String::with_capacity(width);
-    for i in 0..width {
-        s.push(if i < filled { '█' } else { '░' });
-    }
-    s
-}
+#[allow(clippy::too_many_lines)]
+fn draw_ui(f: &mut ratatui::Frame<'_>, backend_name: &str, ready: bool, r: &RadioState) {
+    let chunks = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length(3),
+            Constraint::Length(4),
+            Constraint::Length(3),
+            Constraint::Min(6),
+            Constraint::Length(3),
+        ])
+        .split(f.area());
 
-fn scope_sparkline(bins: &[u8; 151], width: usize) -> String {
-    const BLOCKS: [char; 8] = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
-    let mut out = String::with_capacity(width);
-    for col in 0..width {
-        let start = col * bins.len() / width;
-        let end = ((col + 1) * bins.len() / width)
-            .max(start + 1)
-            .min(bins.len());
-        let peak = bins[start..end].iter().copied().max().unwrap_or(0);
-        let idx = (usize::from(peak) * (BLOCKS.len() - 1)) / 255;
-        out.push(BLOCKS[idx]);
-    }
-    out
-}
+    let tx_badge = if r.leds.tx() {
+        Span::styled(
+            " TX ",
+            Style::default()
+                .bg(Color::Red)
+                .fg(Color::White)
+                .add_modifier(Modifier::BOLD),
+        )
+    } else {
+        Span::styled(" tx ", Style::default().fg(Color::DarkGray))
+    };
+    let rx_badge = if r.leds.busy() {
+        Span::styled(
+            " BUSY ",
+            Style::default()
+                .bg(Color::Green)
+                .fg(Color::Black)
+                .add_modifier(Modifier::BOLD),
+        )
+    } else {
+        Span::styled(" busy ", Style::default().fg(Color::DarkGray))
+    };
+    let lock_badge = if r.dial_locked {
+        Span::styled(
+            " LOCK ",
+            Style::default()
+                .bg(Color::Yellow)
+                .fg(Color::Black)
+                .add_modifier(Modifier::BOLD),
+        )
+    } else {
+        Span::raw("      ")
+    };
+    let vdd = r.vdd_decivolts().map_or_else(
+        || "--.-V".to_string(),
+        |dv| format!("{}.{}V", dv / 10, dv % 10),
+    );
+    let status = Line::from(vec![
+        Span::styled(
+            format!(" FT-891 │ {backend_name} │ "),
+            Style::default()
+                .fg(Color::Cyan)
+                .add_modifier(Modifier::BOLD),
+        ),
+        tx_badge,
+        Span::raw(" "),
+        rx_badge,
+        Span::raw(" "),
+        lock_badge,
+        Span::raw(format!("  VDD {vdd}  ")),
+        Span::styled(
+            if ready { "ONLINE" } else { "BOOTING" },
+            Style::default().fg(if ready { Color::Green } else { Color::Yellow }),
+        ),
+    ]);
+    f.render_widget(
+        Paragraph::new(status).block(Block::default().borders(Borders::ALL)),
+        chunks[0],
+    );
 
-const INNER_W: usize = 60;
+    let mode = r.main_mode.map_or("---", OperatingMode::label);
+    let vfo_lines = vec![
+        Line::from(vec![
+            Span::styled(" VFO-A: ", Style::default().fg(Color::Gray)),
+            Span::styled(
+                format_freq(r.main_freq_hz),
+                Style::default()
+                    .fg(Color::White)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::raw("   "),
+            Span::styled(
+                format!(" {mode} "),
+                Style::default()
+                    .bg(Color::Blue)
+                    .fg(Color::White)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::raw("   SUB: "),
+            Span::styled(
+                format_freq(r.sub_freq_hz),
+                Style::default().fg(Color::DarkGray),
+            ),
+        ]),
+        Line::from(Span::styled(
+            " Keys: ↑/↓ tune │ ←/→ MULTI │ f F-LIST │ F Menu │ b Band │ m Mode │ s Scope │ l Lock │ p PTT │ 1 POTA │ q Quit",
+            Style::default().fg(Color::DarkGray),
+        )),
+    ];
+    f.render_widget(
+        Paragraph::new(vfo_lines).block(Block::default().borders(Borders::ALL).title("Frequency")),
+        chunks[1],
+    );
 
-fn box_line(out: &mut String, text: &str) {
-    let mut cell = String::with_capacity(INNER_W);
-    let mut count = 0usize;
-    for ch in text.chars() {
-        if count == INNER_W {
-            break;
+    let meter_title = if r.meter_mode.is_tx {
+        match r.meter_mode.tx_scale {
+            TxMeterScale::Po => "TX PO",
+            TxMeterScale::Alc => "TX ALC",
+            TxMeterScale::Swr => "TX SWR",
+            TxMeterScale::Comp => "TX COMP",
+            TxMeterScale::Id => "TX ID",
+            TxMeterScale::Other(_) => "TX",
         }
-        cell.push(ch);
-        count += 1;
-    }
-    while count < INNER_W {
-        cell.push(' ');
-        count += 1;
-    }
-    let _ = writeln!(out, "│ {cell} │");
-}
+    } else {
+        "S-Meter"
+    };
+    let ratio = f64::from(r.meter_value) / 255.0;
+    let gauge = Gauge::default()
+        .block(Block::default().borders(Borders::ALL).title(meter_title))
+        .gauge_style(Style::default().fg(if r.meter_mode.is_tx {
+            Color::Red
+        } else {
+            Color::Green
+        }))
+        .ratio(ratio)
+        .label(format!("{}/255", r.meter_value));
+    f.render_widget(gauge, chunks[2]);
 
-fn render_active_screen(out: &mut String, screen: &ActiveScreen) {
-    match screen {
-        ActiveScreen::Operating => {}
-        ActiveScreen::Scope { span_khz, bins } => {
-            let _ = writeln!(
-                out,
-                "├──────────────────────────────────────────────────────────────┤"
+    match &r.screen {
+        ScreenView::Operating => {
+            let mut lines = Vec::new();
+            let left: Vec<String> = r
+                .left_badges
+                .iter()
+                .filter(|b| b.visible())
+                .filter_map(|b| {
+                    b.as_str()
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_string)
+                })
+                .collect();
+            let right: Vec<String> = r
+                .right_badges
+                .iter()
+                .filter(|b| b.visible())
+                .filter_map(|b| {
+                    b.as_str()
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_string)
+                })
+                .collect();
+            lines.push(Line::from(format!(" Left badges:  {}", left.join("  "))));
+            lines.push(Line::from(format!(" Right badges: {}", right.join("  "))));
+            if let Some(dsp) = r.dsp_popup {
+                lines.push(Line::from(format!(" DSP Popup:    {dsp:?}")));
+            }
+            if r.overlays.center_toast() {
+                lines.push(Line::from(format!(
+                    " Toast:        {} / {}",
+                    clean_ascii(&r.toast_center[0]),
+                    clean_ascii(&r.toast_center[1])
+                )));
+            }
+            f.render_widget(
+                Paragraph::new(lines).block(
+                    Block::default()
+                        .borders(Borders::ALL)
+                        .title("Operating Status"),
+                ),
+                chunks[3],
             );
-            box_line(
-                out,
-                &format!("SCOPE (+/-{:>2} kHz, 151 bins)", span_khz / 2),
-            );
-            box_line(out, &scope_sparkline(bins, INNER_W));
         }
-        ActiveScreen::MenuList {
-            selected,
+        ScreenView::Scope { span, bins, .. } => {
+            let data: Vec<u64> = bins.iter().map(|&v| u64::from(v)).collect();
+            let spark = Sparkline::default()
+                .block(Block::default().borders(Borders::ALL).title(format!(
+                    "Spectrum Scope (+/-{} kHz, 151 bins)",
+                    span.khz() / 2
+                )))
+                .data(&data)
+                .max(255)
+                .style(Style::default().fg(Color::Cyan));
+            f.render_widget(spark, chunks[3]);
+        }
+        ScreenView::MenuList {
+            selected_row,
             editing,
             rows,
         } => {
-            let _ = writeln!(
-                out,
-                "├──────────────────────────────────────────────────────────────┤"
+            let lines: Vec<Line<'_>> = rows
+                .iter()
+                .enumerate()
+                .map(|(i, row)| {
+                    let mark = if i == *selected_row { ">" } else { " " };
+                    let text = format!(
+                        " {mark} {}  {:<15}  {}",
+                        clean_ascii(&row.number),
+                        clean_ascii(&row.title),
+                        clean_ascii(&row.value)
+                    );
+                    let style = if i == *selected_row {
+                        Style::default()
+                            .fg(Color::Yellow)
+                            .add_modifier(Modifier::BOLD)
+                    } else {
+                        Style::default()
+                    };
+                    Line::from(Span::styled(text, style))
+                })
+                .collect();
+            let title = if *editing {
+                "Menu List (EDIT)"
+            } else {
+                "Menu List (BROWSE)"
+            };
+            f.render_widget(
+                Paragraph::new(lines).block(Block::default().borders(Borders::ALL).title(title)),
+                chunks[3],
             );
-            box_line(
-                out,
-                &format!("MENU LIST ({})", if *editing { "EDIT" } else { "BROWSE" }),
-            );
-            for (i, (num, title, val)) in rows.iter().enumerate() {
-                let mark = if i == *selected { '>' } else { ' ' };
-                box_line(
-                    out,
-                    &format!(
-                        "{mark} {}  {:<15}  {}",
-                        clean_ascii(num),
-                        clean_ascii(title),
-                        clean_ascii(val)
-                    ),
-                );
-            }
         }
-        ActiveScreen::FunctionGrid {
+        ScreenView::FunctionGrid {
             layout,
-            selected,
+            selected_index,
             header,
             slots,
         } => {
-            let _ = writeln!(
-                out,
-                "├──────────────────────────────────────────────────────────────┤"
-            );
-            box_line(
-                out,
-                &format!(
-                    "POPUP: {} ({layout:?}, sel={selected})",
-                    clean_ascii(header)
-                ),
-            );
-            let labels: Vec<String> = slots
+            let items: Vec<String> = slots
                 .iter()
                 .enumerate()
-                .filter(|(_, (len, _, _))| *len > 0)
-                .take(8)
-                .map(|(i, (len, chars, inv))| {
-                    let txt = clean_ascii(&chars[..usize::from(*len)]);
-                    if *inv {
-                        format!("[*{txt}*]")
-                    } else if i == usize::from(*selected) {
-                        format!(">{txt}<")
+                .filter(|(_, s)| !s.is_empty())
+                .map(|(i, s)| {
+                    let lbl = s.as_str().unwrap_or("?");
+                    if s.inverted() {
+                        format!("[*{lbl}*]")
+                    } else if i == usize::from(*selected_index) {
+                        format!(">{lbl}<")
                     } else {
-                        format!("[{txt}]")
+                        format!("[{lbl}]")
                     }
                 })
                 .collect();
-            box_line(out, &labels.join(" "));
+            let text = vec![
+                Line::from(format!(" Layout: {layout:?} (sel={selected_index})")),
+                Line::from(format!(" {}", items.join("  "))),
+            ];
+            f.render_widget(
+                Paragraph::new(text).block(
+                    Block::default()
+                        .borders(Borders::ALL)
+                        .title(format!("Popup: {}", clean_ascii(header))),
+                ),
+                chunks[3],
+            );
         }
-        ActiveScreen::TextEdit {
-            selected,
+        ScreenView::TextEdit {
+            selected_row,
             editing,
             header,
             rows,
+            ..
         } => {
-            let _ = writeln!(
-                out,
-                "├──────────────────────────────────────────────────────────────┤"
-            );
-            box_line(
-                out,
-                &format!(
-                    "{}: {}",
-                    if *editing { "EDIT" } else { "LIST" },
-                    clean_ascii(header)
+            let lines: Vec<Line<'_>> = rows
+                .iter()
+                .enumerate()
+                .map(|(i, row)| {
+                    let mark = if i == *selected_row { ">" } else { " " };
+                    Line::from(format!(" {mark} {}", clean_ascii(&row[..26])))
+                })
+                .collect();
+            let kind = if *editing { "Text Edit" } else { "List" };
+            f.render_widget(
+                Paragraph::new(lines).block(
+                    Block::default()
+                        .borders(Borders::ALL)
+                        .title(format!("{kind}: {}", clean_ascii(header))),
                 ),
+                chunks[3],
             );
-            for (i, row) in rows.iter().enumerate() {
-                let mark = if i == *selected { '>' } else { ' ' };
-                box_line(out, &format!("{mark} {}", clean_ascii(row)));
-            }
+        }
+        other => {
+            f.render_widget(
+                Paragraph::new(format!(" {other:?}")).block(
+                    Block::default()
+                        .borders(Borders::ALL)
+                        .title("Special Screen"),
+                ),
+                chunks[3],
+            );
         }
     }
-}
 
-fn render_display(backend_name: &str, ready: bool, d: &DisplayModel) -> String {
-    let mut out = String::new();
-    let tx = if d.tx_led { "[TX]" } else { " tx " };
-    let rx = if d.busy_led { "[BUSY]" } else { " busy " };
-    let lock = if d.dial_locked { "[LOCK]" } else { "      " };
-    let vdd = match d.startup_vdd_dv {
-        Some(dv) => format!("{}.{}V", dv / 10, dv % 10),
-        None => "--.-V".to_string(),
-    };
-    let mode = d.mode.map_or("---", ft891_head::OperatingMode::label);
-    let meter_tag = if d.is_tx_meter {
-        match d.tx_meter_scale {
-            TxMeterScale::Po => "PO  ",
-            TxMeterScale::Alc => "ALC ",
-            TxMeterScale::Swr => "SWR ",
-            TxMeterScale::Comp => "COMP",
-            TxMeterScale::Id => "ID  ",
-            TxMeterScale::Other(_) => "TX  ",
-        }
-    } else {
-        "S   "
-    };
-
-    let _ = writeln!(
-        out,
-        "┌──────────────────────────────────────────────────────────────┐"
-    );
-    box_line(&mut out, &format!("FT-891 Custom Head | {backend_name}"));
-    let _ = writeln!(
-        out,
-        "├──────────────────────────────────────────────────────────────┤"
-    );
-    box_line(
-        &mut out,
-        &format!(
-            "{tx} {rx} {lock}   VDD {vdd:<5}   LINK: {}",
-            if ready {
-                "ONLINE (90-01)"
-            } else {
-                "BOOTING..."
-            }
-        ),
-    );
-    box_line(
-        &mut out,
-        &format!(
-            "VFO-A: {}  MODE: {mode}  SUB: {}",
-            format_freq(d.freq_hz),
-            format_freq(d.sub_freq_hz)
-        ),
-    );
-    box_line(
-        &mut out,
-        &format!(
-            "{meter_tag} [{}] ({:>3}/255)",
-            meter_bar(d.meter, 34),
-            d.meter
-        ),
-    );
-
-    render_active_screen(&mut out, &d.screen);
-
-    let sk_labels: Vec<String> = d
+    let sk_spans: Vec<Span<'_>> = r
         .softkeys
         .iter()
         .enumerate()
-        .map(|(i, sk)| {
+        .flat_map(|(i, sk)| {
             let name = ["A", "B", "C", "D"][i];
-            match sk {
-                Some(s) if !s.is_empty() => {
-                    let lbl = s.as_str().unwrap_or("<?>");
-                    if s.inverted() {
-                        format!("{name}:[*{lbl}*]")
-                    } else {
-                        format!("{name}:[{lbl}]")
-                    }
-                }
-                _ => format!("{name}:[---]"),
-            }
+            let lbl = if sk.is_empty() {
+                "---"
+            } else {
+                sk.as_str().unwrap_or("<?>")
+            };
+            let style = if sk.inverted() {
+                Style::default()
+                    .bg(Color::Cyan)
+                    .fg(Color::Black)
+                    .add_modifier(Modifier::BOLD)
+            } else {
+                Style::default().fg(Color::White)
+            };
+            vec![
+                Span::raw(format!(" {name}:")),
+                Span::styled(format!("[{lbl}]"), style),
+                Span::raw("   "),
+            ]
         })
         .collect();
-    let _ = writeln!(
-        out,
-        "├──────────────────────────────────────────────────────────────┤"
+    f.render_widget(
+        Paragraph::new(Line::from(sk_spans))
+            .block(Block::default().borders(Borders::ALL).title("Softkeys")),
+        chunks[4],
     );
-    box_line(&mut out, &sk_labels.join("   "));
-    let _ = writeln!(
-        out,
-        "└──────────────────────────────────────────────────────────────┘"
-    );
-    out
 }
 
-fn execute_command(
+fn execute_script_cmd(
     cmd: &str,
-    backend: &mut Backend,
-    app: &mut DemoHeadApp,
+    backend: &mut RadioBackend,
+    radio: &mut RadioState,
 ) -> Result<bool, String> {
     let parts: Vec<&str> = cmd.split_whitespace().collect();
     let Some(&head) = parts.first() else {
         return Ok(true);
     };
     match head {
-        "q" | "quit" | "exit" => return Ok(false),
-        "+" => {
-            app.on_vfo_encoder(1);
-            backend.step(150, app)?;
-        }
-        "++" => {
-            app.on_vfo_encoder(10);
-            backend.step(150, app)?;
-        }
-        "-" => {
-            app.on_vfo_encoder(-1);
-            backend.step(150, app)?;
-        }
-        "--" => {
-            app.on_vfo_encoder(-10);
-            backend.step(150, app)?;
-        }
-        "m" => {
-            app.on_multi_encoder(1);
-            backend.step(200, app)?;
-        }
-        "M" => {
-            app.on_multi_encoder(-1);
-            backend.step(200, app)?;
-        }
-        "push" => backend.tap_key(app, Key::Multi, 200)?,
-        "f" => backend.tap_key(app, Key::F, 200)?,
-        "menu" => backend.hold_key(app, Key::F, 1_200)?,
-        "b" => backend.tap_key(app, Key::Band, 200)?,
-        "mode" => backend.hold_key(app, Key::Band, 1_200)?,
-        "a" => backend.tap_key(app, Key::A, 300)?,
-        "sb" | "scope" => backend.tap_key(app, Key::B, 800)?,
-        "c" => backend.tap_key(app, Key::C, 300)?,
-        "mem" => backend.tap_key(app, Key::AToMem, 250)?,
-        "vm" => backend.tap_key(app, Key::Vm, 250)?,
-        "lock" => backend.toggle_lock(app)?,
-        "ptt" => backend.toggle_ptt(app)?,
-        "pota" => {
-            app.press_20m_pota_preset();
-            backend.step(250, app)?;
-        }
-        "pwr" => {
-            let watts = parts
-                .get(1)
-                .and_then(|s| s.parse::<u8>().ok())
-                .ok_or_else(|| "usage: pwr <5..100>".to_string())?;
-            app.set_tx_power_watts(watts);
-            backend.step(250, app)?;
-        }
+        "q" | "quit" => return Ok(false),
+        "+" => backend.turn_vfo(1, radio)?,
+        "++" => backend.turn_vfo(10, radio)?,
+        "-" => backend.turn_vfo(-1, radio)?,
+        "--" => backend.turn_vfo(-10, radio)?,
+        "m" => backend.turn_multi(1, radio)?,
+        "M" => backend.turn_multi(-1, radio)?,
+        "f" => backend.tap_key(Key::F, 200, radio)?,
+        "menu" => backend.hold_key(Key::F, 1_200, radio)?,
+        "b" => backend.tap_key(Key::Band, 200, radio)?,
+        "mode" => backend.hold_key(Key::Band, 1_200, radio)?,
+        "scope" | "sb" => backend.tap_key(Key::B, 800, radio)?,
+        "mem" => backend.tap_key(Key::AToMem, 250, radio)?,
+        "vm" => backend.tap_key(Key::Vm, 250, radio)?,
+        "lock" => backend.toggle_lock(radio)?,
+        "ptt" => backend.toggle_ptt(radio)?,
+        "pota" => backend.apply_pota_preset(radio)?,
         "smeter" => {
-            let val = parts
+            let v = parts
                 .get(1)
                 .and_then(|s| s.parse::<u8>().ok())
-                .ok_or_else(|| "usage: smeter <0..255>".to_string())?;
-            backend.set_smeter(val, app)?;
+                .ok_or("usage: smeter <0..255>")?;
+            backend.set_smeter(v, radio)?;
         }
-        "step" => {
-            let ms = parts
-                .get(1)
-                .and_then(|s| s.parse::<u32>().ok())
-                .unwrap_or(200);
-            backend.step(ms, app)?;
-        }
-        "h" | "help" | "?" => {
-            println!(
-                "Commands: + ++ - -- (VFO) | m M push (MULTI) | f menu b mode a sb c mem vm | lock ptt | smeter <0..255> | pota | pwr <5..100> | step <ms> | q"
-            );
-        }
-        other => {
-            return Err(format!("unknown command {other:?} (type 'help')"));
-        }
+        other => return Err(format!("unknown script command {other:?}")),
     }
     Ok(true)
 }
 
-fn parse_backend_and_script() -> Result<(Backend, Option<String>), String> {
+fn open_serial_8n2(path: &str, baud: u32) -> Result<Box<dyn SerialPort>, String> {
+    serialport::new(path, baud)
+        .data_bits(DataBits::Eight)
+        .parity(Parity::None)
+        .stop_bits(StopBits::Two)
+        .timeout(Duration::from_millis(20))
+        .open()
+        .map_err(|e| format!("failed to open {path} at {baud} 8N2: {e}"))
+}
+
+fn parse_args() -> Result<(RadioBackend, Option<String>), String> {
     let mut force_mock = false;
     let mut main_path: Option<String> = None;
+    let mut cat_port: Option<String> = None;
+    let mut panel_port: Option<String> = None;
+    let mut passive = false;
+    let mut baud = ft891_cat::MAX_CAT_BAUD_RATE;
     let mut script: Option<String> = None;
 
     let mut args = env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--mock" => force_mock = true,
-            "--main" => {
-                main_path = Some(args.next().ok_or("--main requires a firmware path")?);
+            "--passive" => passive = true,
+            "--main" => main_path = Some(args.next().ok_or("--main requires a firmware path")?),
+            "--cat" => cat_port = Some(args.next().ok_or("--cat requires a serial port path")?),
+            "--panel" => {
+                panel_port = Some(args.next().ok_or("--panel requires a serial port path")?);
+            }
+            "--baud" => {
+                baud = args
+                    .next()
+                    .ok_or("--baud requires a number")?
+                    .parse()
+                    .map_err(|_| "invalid --baud value")?;
             }
             "--script" => {
-                script = Some(
-                    args.next()
-                        .ok_or("--script requires comma-separated commands")?,
-                );
+                script = Some(args.next().ok_or("--script requires commands")?);
             }
-            "--help" | "-h" => {
+            "-h" | "--help" => {
                 println!(
-                    "Usage: ft891-tui-head [--mock | --main <AH065_M_V0110.SFL|.bin>] [--script \"cmd1,cmd2,...\"]"
+                    "Usage: ft891-tui-head [--mock | --main <SFL/bin> | --cat <port> [--baud 38400] | --panel <port> [--passive]] [--script \"cmd1,cmd2,...\"]"
                 );
                 std::process::exit(0);
             }
@@ -503,27 +773,53 @@ fn parse_backend_and_script() -> Result<(Backend, Option<String>), String> {
         }
     }
 
-    let backend = if force_mock {
-        Backend::Mock {
+    let ver = Version::from_decimal(90, 1).unwrap_or(Version::STOCK);
+    let backend = if let Some(port_name) = cat_port {
+        let port = open_serial_8n2(&port_name, baud)?;
+        RadioBackend::CatSerial {
+            client: Box::new(Ft891Client::new(port)),
+            port_name,
+            ptt: false,
+        }
+    } else if let Some(port_name) = panel_port {
+        let port = open_serial_8n2(&port_name, BAUD_RATE)?;
+        if passive {
+            RadioBackend::PanelPassive {
+                port,
+                tap: Box::new(PassiveTap::new()),
+                port_name,
+            }
+        } else {
+            RadioBackend::PanelActive {
+                transport: Box::new(HeadTransport::new(port, HeadSession::new(ver))),
+                port_name,
+            }
+        }
+    } else if force_mock {
+        RadioBackend::Mock {
             base: Box::new(MockBase::new()),
+            head: Box::new(HeadSession::new(ver)),
             ptt: false,
         }
     } else if let Some(path) = main_path {
         let base = VirtualBase::from_file(path).map_err(|e| e.to_string())?;
-        Backend::RadioSim {
+        RadioBackend::RadioSim {
             base: Box::new(base),
+            head: Box::new(HeadSession::new(ver)),
             ptt: false,
             meters: Meters::default(),
         }
     } else if let Some(base) = VirtualBase::from_default_env().map_err(|e| e.to_string())? {
-        Backend::RadioSim {
+        RadioBackend::RadioSim {
             base: Box::new(base),
+            head: Box::new(HeadSession::new(ver)),
             ptt: false,
             meters: Meters::default(),
         }
     } else {
-        Backend::Mock {
+        RadioBackend::Mock {
             base: Box::new(MockBase::new()),
+            head: Box::new(HeadSession::new(ver)),
             ptt: false,
         }
     };
@@ -531,29 +827,89 @@ fn parse_backend_and_script() -> Result<(Backend, Option<String>), String> {
     Ok((backend, script))
 }
 
+fn render_test_frame(backend_name: &str, ready: bool, radio: &RadioState) -> String {
+    let mut term = Terminal::new(TestBackend::new(84, 20)).expect("test backend");
+    term.draw(|f| draw_ui(f, backend_name, ready, radio))
+        .expect("draw");
+    let buf = term.backend().buffer();
+    let mut out = String::new();
+    for y in 0..buf.area.height {
+        let mut line = String::new();
+        for x in 0..buf.area.width {
+            line.push_str(buf[(x, y)].symbol());
+        }
+        out.push_str(line.trim_end());
+        out.push('\n');
+    }
+    out
+}
+
+fn run_interactive(backend: &mut RadioBackend, radio: &mut RadioState) -> Result<(), String> {
+    enable_raw_mode().map_err(|e| e.to_string())?;
+    let mut stdout = io::stdout();
+    crossterm::execute!(stdout, EnterAlternateScreen).map_err(|e| e.to_string())?;
+    let mut terminal = Terminal::new(CrosstermBackend::new(stdout)).map_err(|e| e.to_string())?;
+
+    let result = (|| -> Result<(), String> {
+        loop {
+            let label = backend.label();
+            let ready = backend.link_ready();
+            terminal
+                .draw(|f| draw_ui(f, &label, ready, radio))
+                .map_err(|e| e.to_string())?;
+
+            if event::poll(Duration::from_millis(50)).map_err(|e| e.to_string())?
+                && let Event::Key(key) = event::read().map_err(|e| e.to_string())?
+                && key.kind == KeyEventKind::Press
+            {
+                match key.code {
+                    KeyCode::Char('q') | KeyCode::Esc => break,
+                    KeyCode::Up | KeyCode::Char('+') => backend.turn_vfo(1, radio)?,
+                    KeyCode::Down | KeyCode::Char('-') => backend.turn_vfo(-1, radio)?,
+                    KeyCode::PageUp => backend.turn_vfo(10, radio)?,
+                    KeyCode::PageDown => backend.turn_vfo(-10, radio)?,
+                    KeyCode::Right => backend.turn_multi(1, radio)?,
+                    KeyCode::Left => backend.turn_multi(-1, radio)?,
+                    KeyCode::Char('f') => backend.tap_key(Key::F, 200, radio)?,
+                    KeyCode::Char('F') => backend.hold_key(Key::F, 1_200, radio)?,
+                    KeyCode::Char('b') => backend.tap_key(Key::Band, 200, radio)?,
+                    KeyCode::Char('m') => backend.hold_key(Key::Band, 1_200, radio)?,
+                    KeyCode::Char('s') => backend.tap_key(Key::B, 800, radio)?,
+                    KeyCode::Char('l') => backend.toggle_lock(radio)?,
+                    KeyCode::Char('p') => backend.toggle_ptt(radio)?,
+                    KeyCode::Char('1') => backend.apply_pota_preset(radio)?,
+                    _ => {}
+                }
+            }
+            backend.step(30, radio)?;
+        }
+        Ok(())
+    })();
+
+    let _ = disable_raw_mode();
+    let _ = crossterm::execute!(terminal.backend_mut(), LeaveAlternateScreen);
+    let _ = terminal.show_cursor();
+    result
+}
+
 fn main() -> ExitCode {
-    let (mut backend, script) = match parse_backend_and_script() {
+    let (mut backend, script) = match parse_args() {
         Ok(v) => v,
         Err(e) => {
             eprintln!("error: {e}");
             return ExitCode::FAILURE;
         }
     };
-
-    let mut app = DemoHeadApp::new();
+    let mut radio = RadioState::new();
     let boot_ms = match backend {
-        Backend::Mock { .. } => 250,
-        Backend::RadioSim { .. } => 5_000,
+        RadioBackend::RadioSim { .. } => 5_000,
+        RadioBackend::Mock { .. } => 250,
+        _ => 50,
     };
-    if let Err(e) = backend.step(boot_ms, &mut app) {
+    if let Err(e) = backend.step(boot_ms, &mut radio) {
         eprintln!("boot error: {e}");
         return ExitCode::FAILURE;
     }
-
-    print!(
-        "{}",
-        render_display(backend.label(), app.session.is_ready(), &app.display)
-    );
 
     if let Some(script_str) = script {
         for raw_cmd in script_str.split(',') {
@@ -561,46 +917,25 @@ fn main() -> ExitCode {
             if cmd.is_empty() {
                 continue;
             }
-            println!("> {cmd}");
-            match execute_command(cmd, &mut backend, &mut app) {
-                Ok(true) => {
-                    print!(
-                        "{}",
-                        render_display(backend.label(), app.session.is_ready(), &app.display)
-                    );
-                }
+            match execute_script_cmd(cmd, &mut backend, &mut radio) {
+                Ok(true) => {}
                 Ok(false) => break,
                 Err(e) => {
-                    eprintln!("script command failed: {e}");
+                    eprintln!("script error on {cmd:?}: {e}");
                     return ExitCode::FAILURE;
                 }
             }
         }
+        print!(
+            "{}",
+            render_test_frame(&backend.label(), backend.link_ready(), &radio)
+        );
         return ExitCode::SUCCESS;
     }
 
-    println!("Type 'help' for controls, 'q' to quit.");
-    let stdin = io::stdin();
-    let mut stdout = io::stdout();
-    for line in stdin.lock().lines() {
-        let Ok(line) = line else { break };
-        match execute_command(line.trim(), &mut backend, &mut app) {
-            Ok(true) => {
-                print!(
-                    "{}",
-                    render_display(backend.label(), app.session.is_ready(), &app.display)
-                );
-                let _ = write!(stdout, "ft891> ");
-                let _ = stdout.flush();
-            }
-            Ok(false) => break,
-            Err(e) => {
-                eprintln!("{e}");
-                let _ = write!(stdout, "ft891> ");
-                let _ = stdout.flush();
-            }
-        }
+    if let Err(e) = run_interactive(&mut backend, &mut radio) {
+        eprintln!("runtime error: {e}");
+        return ExitCode::FAILURE;
     }
-
     ExitCode::SUCCESS
 }

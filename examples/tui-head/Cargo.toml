@@ -1,15 +1,18 @@
 [package]
 name = "ft891-tui-head"
-description = "Interactive terminal custom FT-891 control head backed by MockBase or live RadioSim MAIN 01-10"
+description = "Full-screen ratatui terminal radio and custom FT-891 control head (CAT USB, Panel UART, RadioSim, MockBase)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish = false
 
 [dependencies]
-ft891-demo-head = { path = "../demo-head" }
+crossterm = "0.29"
+ft891-cat = { path = "../../crates/ft891-cat" }
 ft891-head = { path = "../../crates/ft891-head" }
 ft891-radiosim = { path = "../../crates/ft891-radiosim" }
+ratatui = "0.30"
+serialport = { version = "4.10", default-features = false }
 
 [lints]
 workspace = true

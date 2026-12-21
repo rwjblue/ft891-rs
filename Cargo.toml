@@ -6,6 +6,8 @@ members = [
     "crates/ft891-radiosim",
     "examples/demo-head",
     "examples/tui-head",
+    "examples/ft891-probe",
+    "examples/ft891-catd",
 ]
 exclude = [
     "examples/esp32-head",
