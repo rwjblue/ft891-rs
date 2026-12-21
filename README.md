@@ -8,10 +8,11 @@ The MAIN ↔ PANEL wire specification and hardware evaluation live in [ft-891-fi
 
 | Path | Description |
 | --- | --- |
-| `crates/ft891-head` | `#![no_std]`, zero-allocation MAIN ↔ PANEL UART protocol (`115,200 8N2`): streaming `Parser`, typed zero-copy decoders for all 11 MAIN commands (`0x20`–`0x76`) + unframed DSP write codes (`0x5a`/`0x55`), `0xf0`/`0xe0`/`0xe1` builders, 13-key active-low `KeyMask`, sans-I/O `HeadSession` (`< 5 ms` ACK priority, `< 5 s` boot handshake, auto-inverted `MULTI` polarity), and pure-Rust `MockBase` for zero-firmware unit testing. |
-| `crates/ft891-cat` | Standalone `#![no_std]`, zero-allocation FT-891 CAT command encoder & streaming `;`-framed response parser (`FA`/`FB`, `MD`, `PC`, `KS`, `SH`, `IS`, `NR`/`RL`, `NB`/`NL`, `PA`/`RA`/`RG`/`SQ`, `BS`, `SM`/`RM`, `EX`, `ID`, `VERAH065H;`). Works both for general-purpose desktop/Pi rig control and as a Tier-2 companion on custom control heads. |
-| `crates/ft891-radiosim` | Self-contained `[dev-dependencies]` test harness wrapping a pinned MIT copy of `ft-891-firmware-study`'s C99 H8SX `RadioSim` core (`VirtualBase`, supporting both decoded `.bin` and Yaesu `.SFL` files). Lets downstream custom heads and CAT apps run integration tests directly against real stock `MAIN 01-10` with no sibling checkout required. |
+| `crates/ft891-head` | `#![no_std]`, zero-allocation MAIN ↔ PANEL UART protocol (`115,200 8N2`): streaming `Parser`, typed zero-copy decoders for all 11 MAIN commands (`0x20`–`0x76`) + unframed DSP write codes (`0x5a`/`0x55`), `0xf0`/`0xe0`/`0xe1` builders, 13-key active-low `KeyMask`, sans-I/O `HeadSession` (`< 5 ms` ACK priority, `< 5 s` boot handshake, auto-inverted `MULTI` polarity), optional `std::io` `HeadTransport`, and pure-Rust `MockBase` for zero-firmware unit testing. |
+| `crates/ft891-cat` | Standalone `#![no_std]`, zero-allocation FT-891 CAT command encoder & streaming `;`-framed response parser (~40 commands including `IF`/`OI`, `FA`/`FB`, `MD`, `TX`/`MX`, `AI`, `ST`/`QS`, `LK`/`FS`, `PC`, `KS`/`KP`/`KR`/`BI`/`SD`/`ZI`, `GT`, `SH`/`IS`/`NA`, `BC`/`BP`, `NR`/`RL`, `NB`/`NL`, `PA`/`RA`/`AG`/`RG`/`SQ`/`MG`/`ML`/`PL`/`PR`/`VX`/`VG`/`VD`, `AC`, `BY`/`UL`/`PS`, `BS`/`BU`/`BD`, `SM`/`RM`, `EX`, `ID`, `VERAH065H;`) plus optional `std::io` `CatTransport`. |
+| `crates/ft891-radiosim` | Self-contained `[dev-dependencies]` test harness wrapping a pinned MIT copy of `ft-891-firmware-study`'s C99 H8SX `RadioSim` core (`VirtualBase`, supporting both decoded `.bin` and Yaesu `.SFL` files, virtual meters, and synthetic RF scope). Lets downstream custom heads and CAT apps run integration tests directly against real stock `MAIN 01-10` with no sibling checkout required. |
 | `examples/demo-head` | Runnable `#![no_std]` custom control head example tested against both `MockBase` (instant, zero firmware) and `VirtualBase` (real stock `MAIN 01-10`). |
+| `examples/tui-head` | Interactive terminal control head rendering `DemoHeadApp` (frequency, mode, S/TX meter, 151-bin spectrum scope sparkline, menus, popups, softkeys) against either `MockBase` or live stock `MAIN 01-10` via `VirtualBase`. |
 | `examples/esp32-head` | `esp-hal` ESP32-S3 template showing `115,200 8N2` UART setup, `< 5 ms` ACK loop, rotary encoders, and optional Tier-2 CAT on a second UART. |
 
 ## Adding to your project
@@ -66,6 +67,13 @@ assert_eq!(freq_hz, Some(14_074_000));
 
 ```sh
 mise run check
+```
+
+To try the interactive terminal control head right away (zero firmware required with `MockBase`, or live against your own `AH065_M_V0110.SFL`/`.bin`):
+
+```sh
+cargo run -p ft891-tui-head
+FT891_MAIN_BIN=/path/to/AH065_M_V0110.SFL cargo run -p ft891-tui-head
 ```
 
 To run the live `RadioSim` integration tests against your own stock `AH065_M_V0110.bin` or `AH065_M_V0110.SFL` (kept strictly outside this checkout):

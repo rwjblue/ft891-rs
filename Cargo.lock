@@ -26,3 +26,12 @@ dependencies = [
  "ft891-cat",
  "ft891-head",
 ]
+
+[[package]]
+name = "ft891-tui-head"
+version = "0.1.0"
+dependencies = [
+ "ft891-demo-head",
+ "ft891-head",
+ "ft891-radiosim",
+]

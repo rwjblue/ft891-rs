@@ -1,0 +1,15 @@
+[package]
+name = "ft891-tui-head"
+description = "Interactive terminal custom FT-891 control head backed by MockBase or live RadioSim MAIN 01-10"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+ft891-demo-head = { path = "../demo-head" }
+ft891-head = { path = "../../crates/ft891-head" }
+ft891-radiosim = { path = "../../crates/ft891-radiosim" }
+
+[lints]
+workspace = true
