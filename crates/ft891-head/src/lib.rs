@@ -19,6 +19,9 @@
 
 #![cfg_attr(not(feature = "std"), no_std)]
 
+pub mod bridge;
+#[cfg(feature = "std")]
+pub mod capture;
 #[cfg(any(feature = "embedded-io", feature = "embedded-io-async"))]
 pub mod embedded;
 #[cfg(feature = "std")]
@@ -29,9 +32,13 @@ pub mod parser;
 pub mod rx;
 pub mod session;
 pub mod state;
+pub mod tap;
 pub mod tx;
 pub mod wire;
 
+pub use bridge::BridgeSession;
+#[cfg(feature = "std")]
+pub use capture::{CaptureRecord, decode_hex, encode_hex, parse_capture_line, write_capture_line};
 #[cfg(feature = "embedded-io-async")]
 pub use embedded::AsyncHeadTransport;
 #[cfg(feature = "embedded-io")]
@@ -49,6 +56,7 @@ pub use rx::{
 };
 pub use session::HeadSession;
 pub use state::{DirtyFlags, MenuRowBuf, QuickRowBuf, RadioState, ScreenView};
+pub use tap::{HeadFrame, HeadParseEvent, HeadParser, PassiveTap, TapStats, WireDirection};
 pub use tx::{ControlReport, EncoderReport, ReadyFrame, Version};
 pub use wire::{
     ACK, BAUD_RATE, DSP_WRITE_BLINK, DSP_WRITE_SYNC, MAX_HEAD_FRAME_WIRE_LEN,
