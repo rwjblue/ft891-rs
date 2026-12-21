@@ -1,0 +1,17 @@
+[package]
+name = "ft891-tft-preview"
+description = "Renders 320x240 BMP screenshots of the no_std ft891-tft-ui ESP32 screen driven by MockBase or live RadioSim MAIN 01-10"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+embedded-graphics = "0.8"
+ft891-cat = { path = "../../crates/ft891-cat" }
+ft891-head = { path = "../../crates/ft891-head" }
+ft891-radiosim = { path = "../../crates/ft891-radiosim" }
+ft891-tft-ui = { path = "../../crates/ft891-tft-ui" }
+
+[lints]
+workspace = true

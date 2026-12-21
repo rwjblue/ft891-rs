@@ -6,7 +6,7 @@ description = "Run formatting, clippy, no_std checks, and all workspace tests"
 run = """
 set -euo pipefail
 cargo fmt --all -- --check
-cargo check --no-default-features -p ft891-head -p ft891-cat
+cargo check --no-default-features -p ft891-head -p ft891-cat -p ft891-tft-ui
 cargo check --no-default-features --features embedded-io,embedded-io-async -p ft891-head -p ft891-cat
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
