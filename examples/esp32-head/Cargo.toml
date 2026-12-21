@@ -1,0 +1,14 @@
+[package]
+name = "ft891-esp32-head-example"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# Target-specific example for ESP32 / ESP32-S3 using esp-hal (excluded from host workspace).
+# Adjust `esp-hal` chip feature (`esp32`, `esp32s3`, `esp32c6`) to match your board.
+[dependencies]
+ft891-head = { path = "../../crates/ft891-head", default-features = false }
+ft891-cat = { path = "../../crates/ft891-cat", default-features = false }
+esp-hal = { version = "1.0", features = ["esp32s3"] }
+esp-backtrace = { version = "0.15", features = ["esp32s3", "println"] }
+esp-println = { version = "0.13", features = ["esp32s3"] }

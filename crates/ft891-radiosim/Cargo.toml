@@ -1,0 +1,28 @@
+[package]
+name = "ft891-radiosim"
+description = "Self-contained Rust test harness wrapping the MIT RadioSim H8SX simulator for testing FT-891 heads and CAT clients against real stock MAIN 01-10"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+ft891-head = { path = "../ft891-head" }
+ft891-cat = { path = "../ft891-cat" }
+
+[lints.rust]
+unsafe_code = "allow"
+missing_docs = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+cast_possible_truncation = "allow"
+cast_lossless = "allow"
+cast_sign_loss = "allow"
+cast_possible_wrap = "allow"

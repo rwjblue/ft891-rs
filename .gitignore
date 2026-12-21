@@ -1,0 +1,9 @@
+/target
+/examples/esp32-head/target
+**/*.rs.bk
+.DS_Store
+*.bin
+*.sfl
+*.SFL
+*.dat
+*.zip

@@ -1,0 +1,22 @@
+# Provenance of vendored clean-room MIT RadioSim C99 sources.
+# Refresh with: mise run sync-radiosim
+
+source = "https://github.com/rwjblue/ft-891-firmware-study"
+license = "MIT"
+commit = "61c215d357aa92815485bc168064fd69dabbc400"
+path = "sim/core"
+
+files = [
+    "h8sx.c",
+    "h8sx.h",
+    "fram.c",
+    "fram.h",
+    "dsp_mock.c",
+    "dsp_mock.h",
+    "c674x.c",
+    "c674x.h",
+    "ft891_dsp_board.c",
+    "ft891_dsp_board.h",
+    "ft891_board.c",
+    "ft891_board.h",
+]

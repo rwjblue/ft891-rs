@@ -1,0 +1,15 @@
+[package]
+name = "ft891-cat"
+description = "Clean-room no_std Tier-2 FT-891 CAT command encoder and streaming response parser"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[features]
+default = ["std"]
+std = []
+
+[lints]
+workspace = true

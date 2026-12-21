@@ -1,0 +1,17 @@
+[package]
+name = "ft891-demo-head"
+description = "Runnable example showing a hardware-agnostic custom FT-891 head tested against MockBase and ft891-radiosim"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+ft891-head = { path = "../../crates/ft891-head", default-features = false }
+ft891-cat = { path = "../../crates/ft891-cat", default-features = false }
+
+[dev-dependencies]
+ft891-radiosim = { path = "../../crates/ft891-radiosim" }
+
+[lints]
+workspace = true
