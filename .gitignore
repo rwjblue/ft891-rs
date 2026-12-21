@@ -1,4 +1,5 @@
 /target
+/dist
 /examples/esp32-head/target
 **/*.rs.bk
 .DS_Store

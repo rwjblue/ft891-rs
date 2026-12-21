@@ -4,6 +4,7 @@ members = [
     "crates/ft891-head",
     "crates/ft891-cat",
     "crates/ft891-radiosim",
+    "crates/ft891-wasm",
     "examples/demo-head",
     "examples/tui-head",
     "examples/ft891-probe",

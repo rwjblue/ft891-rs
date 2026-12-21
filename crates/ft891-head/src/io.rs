@@ -1,7 +1,7 @@
 //! Ergonomic `std::io` transport wrapper around [`HeadSession`].
 //!
 //! Available when the `std` feature is enabled (default). Works with any
-//! [`Read`](std::io::Read) + [`Write`](std::io::Write) byte stream — such as a
+//! [`Read`] + [`Write`] byte stream — such as a
 //! serial port opened at [`crate::BAUD_RATE`] (`115_200` baud, 8N2), a TCP bridge,
 //! or an in-memory test harness.
 

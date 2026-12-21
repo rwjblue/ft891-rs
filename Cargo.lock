@@ -482,6 +482,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "ft891-wasm"
+version = "0.1.0"
+dependencies = [
+ "ft891-cat",
+ "ft891-head",
+]
+
+[[package]]
 name = "futures-core"
 version = "0.3.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"

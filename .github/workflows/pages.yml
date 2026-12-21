@@ -1,0 +1,45 @@
+name: Deploy GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - name: Build Rustdoc and WASM inspector bundle
+        run: |
+          mkdir -p dist/doc
+          cargo doc --no-deps -p ft891-head -p ft891-cat -p ft891-radiosim
+          cp -R target/doc/* dist/doc/
+          cargo build -p ft891-wasm --target wasm32-unknown-unknown --release
+          cp site/index.html dist/index.html
+          cp target/wasm32-unknown-unknown/release/ft891_wasm.wasm dist/ft891_wasm.wasm
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

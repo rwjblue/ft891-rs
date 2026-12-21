@@ -1,7 +1,7 @@
 //! Ergonomic `std::io` transport wrapper around [`CatCommand`] and [`CatParser`].
 //!
 //! Available when the `std` feature is enabled (default). Works with any
-//! [`Read`](std::io::Read) + [`Write`](std::io::Write) stream such as a serial port
+//! [`Read`] + [`Write`] stream such as a serial port
 //! opened on the FT-891's USB Enhanced COM port (`SCI4`, 8N2, 4,800–38,400 bps).
 
 use std::io::{self, ErrorKind, Read, Write};

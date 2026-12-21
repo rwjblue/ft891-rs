@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ft891-rs — Clean-Room Rust SDK &amp; Protocol Inspector for Yaesu FT-891</title>
+  <style>
+    :root {
+      --bg: #0d1117; --card: #161b22; --border: #30363d;
+      --text: #e6edf3; --muted: #8b949e; --accent: #38bdf8;
+      --ok: #3fb950; --warn: #d29922; --err: #f85149;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; font: 15px/1.55 system-ui, -apple-system, sans-serif;
+      background: var(--bg); color: var(--text);
+    }
+    main { max-width: 1020px; margin: 0 auto; padding: 28px 20px 64px; }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    header { border-bottom: 1px solid var(--border); padding-bottom: 20px; margin-bottom: 24px; }
+    h1 { margin: 0 0 8px; font-size: 2rem; letter-spacing: -0.02em; }
+    h2 { margin: 28px 0 12px; font-size: 1.25rem; }
+    .sub { color: var(--muted); margin: 0 0 14px; }
+    .nav { display: flex; flex-wrap: wrap; gap: 10px; }
+    .pill {
+      display: inline-block; padding: 6px 12px; border-radius: 999px;
+      border: 1px solid var(--border); background: var(--card); font-size: 0.9rem;
+    }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }
+    .card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 10px; padding: 16px;
+    }
+    .card h3 { margin: 0 0 6px; font-size: 1rem; color: var(--accent); }
+    .card p { margin: 0; color: var(--muted); font-size: 0.92rem; }
+    .inspector {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 10px; padding: 18px; margin-top: 16px;
+    }
+    .controls { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; align-items: center; }
+    button, select {
+      background: #21262d; color: var(--text); border: 1px solid var(--border);
+      border-radius: 6px; padding: 6px 11px; cursor: pointer; font: inherit; font-size: 0.88rem;
+    }
+    button:hover { border-color: var(--accent); }
+    textarea {
+      width: 100%; min-height: 92px; padding: 10px; border-radius: 6px;
+      border: 1px solid var(--border); background: #090d12; color: #c9d1d9;
+      font: 13px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; resize: vertical;
+    }
+    pre {
+      background: #090d12; border: 1px solid var(--border); border-radius: 6px;
+      padding: 12px; overflow: auto; font: 13px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace;
+      margin: 12px 0 0; max-height: 320px;
+    }
+    canvas {
+      display: none; width: 100%; height: 140px; margin-top: 12px;
+      background: #090d12; border: 1px solid var(--border); border-radius: 6px;
+    }
+    .badge { font-size: 0.78rem; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border); }
+    .ok { color: var(--ok); border-color: var(--ok); }
+    .warn { color: var(--warn); border-color: var(--warn); }
+    code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.9em; }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>ft891-rs</h1>
+    <p class="sub">Clean-room <code>#![no_std]</code> Rust SDK for the Yaesu FT-891: custom ESP32 control heads, inline separation-cable taps &amp; enhancers, complete CAT rig control, terminal radio, and live H8SX <code>RadioSim</code> tests.</p>
+    <div class="nav">
+      <a class="pill" href="./doc/ft891_head/index.html">API: ft891-head</a>
+      <a class="pill" href="./doc/ft891_cat/index.html">API: ft891-cat</a>
+      <a class="pill" href="./doc/ft891_radiosim/index.html">API: ft891-radiosim</a>
+      <a class="pill" href="https://github.com/rwjblue/ft891-rs">GitHub Repo</a>
+      <a class="pill" href="https://github.com/rwjblue/ft-891-firmware-study/blob/main/docs/main-panel-protocol.md">MAIN ↔ PANEL Spec</a>
+      <a class="pill" href="https://ft891.n1rwj.com/">ft891.n1rwj.com ↗</a>
+    </div>
+  </header>
+
+  <section class="grid">
+    <div class="card">
+      <h3>ESP32 Custom Heads</h3>
+      <p><code>ft891-head</code> is <code>#![no_std]</code>, zero-alloc, with <code>RadioState</code> + <code>DirtyFlags</code> for fast partial SPI TFT redraws and optional <code>embedded-io</code> / <code>embedded-io-async</code> traits.</p>
+    </div>
+    <div class="card">
+      <h3>Inline Wire Tap &amp; Bridge</h3>
+      <p><code>PassiveTap</code> sniffs both directions with zero TX; <code>BridgeSession</code> sits inline between MAIN and stock PANEL to inject extra controls or custom LCD overlays.</p>
+    </div>
+    <div class="card">
+      <h3>Complete CAT &amp; RPi</h3>
+      <p><code>ft891-cat</code> covers the full documented FT-891 CAT surface plus <code>Ft891Client</code> and <code>ft891-catd</code> (Hamlib <code>rigctld</code>-compatible TCP multiplexer).</p>
+    </div>
+    <div class="card">
+      <h3>Terminal Radio &amp; RadioSim</h3>
+      <p><code>ft891-tui-head</code> runs full-screen over USB CAT, Panel UART, or live stock <code>MAIN 01-10</code> firmware via self-contained <code>ft891-radiosim</code>.</p>
+    </div>
+  </section>
+
+  <h2>Interactive Wire-Frame &amp; CAT Inspector <span id="wasmStatus" class="badge warn">Loading WASM…</span></h2>
+  <section class="inspector">
+    <div class="controls">
+      <label>Stream:
+        <select id="mode">
+          <option value="main">MAIN → PANEL (hex, 115,200 8N2)</option>
+          <option value="head">PANEL → MAIN (hex, 115,200 8N2)</option>
+          <option value="cat">CAT ASCII (; delimited)</option>
+        </select>
+      </label>
+      <button id="btnDecode">Decode</button>
+      <button data-sample="op_20m" data-mode="main">Sample: 0x20 20m USB</button>
+      <button data-sample="scope_20m" data-mode="main">Sample: 0x21 151-bin Scope</button>
+      <button data-sample="led_tx" data-mode="main">Sample: 0x31 TX LED</button>
+      <button data-sample="f0_ready" data-mode="head">Sample: 0xf0 Ready</button>
+      <button data-sample="e0_band" data-mode="head">Sample: 0xe0 [BAND]</button>
+      <button data-sample="e1_encoders" data-mode="head">Sample: 0xe1 Encoders</button>
+      <button data-sample="cat_sample" data-mode="cat">Sample: CAT Replies</button>
+    </div>
+    <textarea id="input" placeholder="Paste hex bytes (e.g. 31 40 71) or CAT replies (e.g. FA014074000;MD02;)…"></textarea>
+    <canvas id="scopeCanvas" width="960" height="140"></canvas>
+    <pre id="output">Waiting for ft891_wasm.wasm…</pre>
+  </section>
+</main>
+
+<script>
+const statusEl = document.getElementById('wasmStatus');
+const modeEl = document.getElementById('mode');
+const inputEl = document.getElementById('input');
+const outputEl = document.getElementById('output');
+const canvas = document.getElementById('scopeCanvas');
+let wasm = null;
+let samples = {};
+
+function hexToBytes(str) {
+  const clean = str.replace(/[^0-9a-fA-F]/g, '');
+  const out = new Uint8Array(Math.floor(clean.length / 2));
+  for (let i = 0; i < out.length; i++) {
+    out[i] = parseInt(clean.slice(i * 2, i * 2 + 2), 16);
+  }
+  return out;
+}
+
+function readOut(len) {
+  const ptr = wasm.out_ptr();
+  return new TextDecoder().decode(new Uint8Array(wasm.memory.buffer, ptr, len));
+}
+
+function drawScope(bins) {
+  canvas.style.display = 'block';
+  const ctx = canvas.getContext('2d');
+  const w = canvas.width, h = canvas.height;
+  ctx.clearRect(0, 0, w, h);
+  ctx.strokeStyle = '#30363d';
+  ctx.beginPath();
+  for (let y = 1; y < 4; y++) {
+    ctx.moveTo(0, (h * y) / 4);
+    ctx.lineTo(w, (h * y) / 4);
+  }
+  ctx.stroke();
+  const barW = w / bins.length;
+  ctx.fillStyle = '#38bdf8';
+  for (let i = 0; i < bins.length; i++) {
+    const bh = (bins[i] / 255) * (h - 10);
+    ctx.fillRect(i * barW, h - bh, Math.max(1, barW - 1), bh);
+  }
+}
+
+function runDecode() {
+  if (!wasm) return;
+  const mode = modeEl.value;
+  const inPtr = wasm.in_ptr();
+  const cap = wasm.in_cap();
+  const mem = new Uint8Array(wasm.memory.buffer, inPtr, cap);
+  let bytes;
+  if (mode === 'cat') {
+    bytes = new TextEncoder().encode(inputEl.value);
+  } else {
+    bytes = hexToBytes(inputEl.value);
+  }
+  const n = Math.min(bytes.length, cap);
+  mem.set(bytes.subarray(0, n));
+  const outLen = mode === 'main' ? wasm.decode_main(n)
+               : mode === 'head' ? wasm.decode_head(n)
+               : wasm.decode_cat(n);
+  const raw = readOut(outLen);
+  canvas.style.display = 'none';
+  try {
+    const parsed = JSON.parse(raw);
+    outputEl.textContent = JSON.stringify(parsed, null, 2);
+    const scopeFrame = Array.isArray(parsed) && parsed.find(x => x && x.kind === 'Scope' && Array.isArray(x.bins));
+    if (scopeFrame) drawScope(scopeFrame.bins);
+  } catch {
+    outputEl.textContent = raw;
+  }
+}
+
+async function boot() {
+  try {
+    const resp = await fetch('./ft891_wasm.wasm');
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const bytes = await resp.arrayBuffer();
+    const { instance } = await WebAssembly.instantiate(bytes, {});
+    wasm = instance.exports;
+    statusEl.textContent = 'WASM Ready (ft891-head + ft891-cat)';
+    statusEl.className = 'badge ok';
+    samples = JSON.parse(readOut(wasm.sample_frames()));
+    modeEl.value = 'main';
+    inputEl.value = samples.scope_20m;
+    runDecode();
+  } catch (err) {
+    statusEl.textContent = 'WASM unavailable (serve dist/ via HTTP)';
+    outputEl.textContent = `Could not load ./ft891_wasm.wasm (${err}). Run \`mise run build-pages\` and serve dist/ over HTTP.`;
+  }
+}
+
+document.getElementById('btnDecode').addEventListener('click', runDecode);
+modeEl.addEventListener('change', runDecode);
+for (const btn of document.querySelectorAll('button[data-sample]')) {
+  btn.addEventListener('click', () => {
+    const key = btn.getAttribute('data-sample');
+    const mode = btn.getAttribute('data-mode');
+    if (samples[key]) {
+      modeEl.value = mode;
+      inputEl.value = samples[key];
+      runDecode();
+    }
+  });
+}
+boot();
+</script>
+</body>
+</html>
