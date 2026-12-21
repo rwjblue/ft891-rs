@@ -25,7 +25,7 @@ jobs:
       - name: Build Rustdoc and WASM inspector bundle
         run: |
           mkdir -p dist/doc
-          cargo doc --no-deps -p ft891-head -p ft891-cat -p ft891-radiosim
+          cargo doc --no-deps -p ft891-head -p ft891-cat -p ft891-radiosim -p ft891-tft-ui
           cp -R target/doc/* dist/doc/
           cargo build -p ft891-wasm --target wasm32-unknown-unknown --release
           cp site/index.html dist/index.html

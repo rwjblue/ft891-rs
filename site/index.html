@@ -3,127 +3,770 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>ft891-rs — Clean-Room Rust SDK &amp; Protocol Inspector for Yaesu FT-891</title>
+  <title>ft891-rs — Clean-Room Rust SDK &amp; Wire Inspector for Yaesu FT-891</title>
+  <meta name="description" content="Clean-room #![no_std] Rust SDK for the Yaesu FT-891: custom ESP32 control heads, inline separation-cable wire taps, full CAT control, terminal radio, RPi rigctld daemon, and RadioSim testing." />
+  <meta name="color-scheme" content="light dark" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script>
+    (() => {
+      try {
+        const saved = localStorage.getItem('ft891rs-theme');
+        if (saved === 'light' || saved === 'dark') {
+          document.documentElement.style.colorScheme = saved;
+          document.documentElement.dataset.theme = saved;
+        }
+      } catch {}
+    })();
+  </script>
   <style>
     :root {
-      --bg: #0d1117; --card: #161b22; --border: #30363d;
-      --text: #e6edf3; --muted: #8b949e; --accent: #38bdf8;
-      --ok: #3fb950; --warn: #d29922; --err: #f85149;
+      color-scheme: light dark;
+      --bg: light-dark(#f6f9fc, #070a10);
+      --bg-alt: light-dark(#edf3f9, #0b1019);
+      --panel: light-dark(#ffffff, #101723);
+      --panel-2: light-dark(#f1f6fa, #151f2f);
+      --panel-3: light-dark(#e2edf6, #1a2639);
+      --border: light-dark(#c1d1df, #334660);
+      --border-hi: light-dark(#65788a, #8296b1);
+      --text: light-dark(#102238, #e8effa);
+      --muted: light-dark(#384e65, #b3c5df);
+      --accent: light-dark(#005476, #52c9fb);
+      --accent-2: light-dark(#006174, #22d3ee);
+      --on-accent: light-dark(#ffffff, #04131e);
+      --amber: light-dark(#743900, #ffcf66);
+      --emerald: light-dark(#00553f, #68e7b9);
+      --danger: light-dark(#971d2c, #ffaaaa);
+      --shadow: light-dark(rgb(25 55 85 / 14%), rgb(0 0 0 / 42%));
+      --font-sans: "Space Grotesk", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      --radius: 14px;
+      --radius-sm: 9px;
     }
     * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
     body {
-      margin: 0; font: 15px/1.55 system-ui, -apple-system, sans-serif;
-      background: var(--bg); color: var(--text);
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font-sans);
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
     }
-    main { max-width: 1020px; margin: 0 auto; padding: 28px 20px 64px; }
     a { color: var(--accent); text-decoration: none; }
     a:hover { text-decoration: underline; }
-    header { border-bottom: 1px solid var(--border); padding-bottom: 20px; margin-bottom: 24px; }
-    h1 { margin: 0 0 8px; font-size: 2rem; letter-spacing: -0.02em; }
-    h2 { margin: 28px 0 12px; font-size: 1.25rem; }
-    .sub { color: var(--muted); margin: 0 0 14px; }
-    .nav { display: flex; flex-wrap: wrap; gap: 10px; }
-    .pill {
-      display: inline-block; padding: 6px 12px; border-radius: 999px;
-      border: 1px solid var(--border); background: var(--card); font-size: 0.9rem;
+    code, pre, .mono { font-family: var(--font-mono); }
+    code {
+      font-size: 0.88em;
+      background: rgba(56, 189, 248, 0.11);
+      border: 1px solid rgba(56, 189, 248, 0.2);
+      padding: 1px 5px;
+      border-radius: 5px;
+      color: var(--accent);
     }
-    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }
+    pre code { background: none; border: 0; padding: 0; color: inherit; font-size: inherit; }
+    .container { max-width: 1240px; margin: 0 auto; padding: 0 22px; }
+    .muted { color: var(--muted); }
+    .small { font-size: 0.86rem; }
+
+    /* Sticky nav */
+    .site-nav {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: color-mix(in srgb, var(--bg) 88%, transparent);
+      backdrop-filter: blur(14px);
+      border-bottom: 1px solid var(--border);
+    }
+    .nav-inner {
+      max-width: 1240px;
+      margin: 0 auto;
+      padding: 12px 22px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+    .brand-group { display: inline-flex; align-items: center; gap: 10px; }
+    .brand {
+      display: inline-flex; align-items: center; gap: 10px;
+      color: var(--text); font-size: 1.02rem; letter-spacing: -0.01em;
+    }
+    .brand:hover { text-decoration: none; }
+    .brand-dot {
+      width: 10px; height: 10px; border-radius: 50%;
+      background: linear-gradient(135deg, var(--accent), var(--amber));
+      box-shadow: 0 0 12px rgba(56, 189, 248, 0.75);
+    }
+    .collab-badge {
+      display: inline-flex; align-items: center;
+      font-family: var(--font-mono); font-size: 0.72rem; font-weight: 700;
+      letter-spacing: 0.04em; padding: 4px 9px; border-radius: 999px;
+      background: var(--panel); border: 1px solid var(--border-hi);
+      color: var(--accent);
+    }
+    .collab-badge:hover { text-decoration: none; border-color: var(--accent); }
+    .nav-links {
+      display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+      font-size: 0.9rem; margin-left: auto;
+    }
+    .nav-links a { color: var(--muted); font-weight: 500; }
+    .nav-links a:hover { color: var(--text); text-decoration: none; }
+    .nav-pill {
+      color: var(--on-accent) !important;
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      padding: 6px 13px; border-radius: 999px; font-weight: 700 !important;
+    }
+    .nav-pill:hover { filter: brightness(1.08); }
+    .theme-btn {
+      width: 38px; height: 38px; border-radius: 50%;
+      border: 1px solid var(--border); background: var(--panel);
+      color: var(--text); cursor: pointer; display: grid; place-items: center;
+      font-size: 1rem;
+    }
+    .theme-btn:hover { border-color: var(--accent); color: var(--accent); }
+
+    /* Hero */
+    .hero {
+      position: relative;
+      overflow: hidden;
+      padding: 54px 0 46px;
+      background:
+        radial-gradient(circle at 16% 12%, rgba(56, 189, 248, 0.14), transparent 42%),
+        radial-gradient(circle at 86% 18%, rgba(245, 158, 11, 0.11), transparent 40%),
+        linear-gradient(180deg, var(--panel), var(--bg));
+      border-bottom: 1px solid var(--border);
+    }
+    .hero-glow {
+      position: absolute; inset: 0; pointer-events: none;
+      background-image:
+        linear-gradient(rgba(56, 189, 248, 0.04) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(56, 189, 248, 0.04) 1px, transparent 1px);
+      background-size: 36px 36px;
+      mask-image: radial-gradient(ellipse at 50% 30%, #000 35%, transparent 80%);
+    }
+    .hero-grid {
+      position: relative;
+      display: grid;
+      grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+      gap: 32px;
+      align-items: center;
+    }
+    @media (max-width: 920px) {
+      .hero-grid { grid-template-columns: 1fr; }
+    }
+    .eyebrow {
+      display: inline-flex; align-items: center; gap: 8px;
+      font-family: var(--font-mono); font-size: 0.74rem; font-weight: 700;
+      letter-spacing: 0.05em; text-transform: uppercase;
+      color: var(--accent);
+      background: rgba(56, 189, 248, 0.1);
+      border: 1px solid rgba(56, 189, 248, 0.28);
+      padding: 4px 11px; border-radius: 999px; margin-bottom: 14px;
+    }
+    .eyebrow-dot {
+      width: 7px; height: 7px; border-radius: 50%;
+      background: var(--emerald); box-shadow: 0 0 8px var(--emerald);
+    }
+    .hero h1 {
+      margin: 0 0 10px;
+      font-size: clamp(2rem, 3.8vw, 3.05rem);
+      line-height: 1.08;
+      letter-spacing: -0.03em;
+    }
+    .hero-byline {
+      margin: 0 0 14px; font-size: 0.88rem; color: var(--muted);
+      display: flex; align-items: center; gap: 7px; flex-wrap: wrap;
+    }
+    .callsign-tag {
+      font-family: var(--font-mono); font-size: 0.7rem; font-weight: 700;
+      padding: 2px 7px; border-radius: 999px;
+      background: rgba(56, 189, 248, 0.13); color: var(--accent);
+      border: 1px solid rgba(56, 189, 248, 0.32);
+    }
+    .hero-lead {
+      font-size: 1.03rem; margin: 0 0 22px; max-width: 58ch;
+    }
+    .cta-row { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
+    .btn {
+      display: inline-flex; align-items: center; gap: 7px;
+      padding: 10px 16px; border-radius: var(--radius-sm);
+      font-weight: 600; font-size: 0.92rem; cursor: pointer;
+      border: 1px solid var(--border-hi); transition: filter 0.15s, border-color 0.15s;
+    }
+    .btn:hover { text-decoration: none; }
+    .btn-primary {
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      color: var(--on-accent); border-color: transparent;
+    }
+    .btn-primary:hover { filter: brightness(1.08); }
+    .btn-secondary { background: var(--panel); color: var(--text); }
+    .btn-secondary:hover { border-color: var(--accent); }
+    .btn-ghost { background: transparent; color: var(--accent); }
+    .btn-ghost:hover { background: var(--panel-2); }
+
+    /* Radio TFT Bezel */
+    .rig-bezel {
+      color-scheme: dark;
+      background: linear-gradient(160deg, #101723, #0b1019);
+      border: 1px solid #334660;
+      border-radius: 18px;
+      padding: 15px;
+      box-shadow: 0 24px 60px var(--shadow), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+      color: #e8effa;
+    }
+    .rig-bezel-top {
+      display: flex; justify-content: space-between; align-items: center;
+      margin-bottom: 10px; font-family: var(--font-mono);
+      font-size: 0.72rem; color: #b3c5df; letter-spacing: 0.05em;
+    }
+    .rig-leds { display: inline-flex; align-items: center; gap: 6px; }
+    .led { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+    .led-rx { background: #22c55e; box-shadow: 0 0 8px #22c55e; }
+    .led-tx { background: #475569; }
+    .tft-screen {
+      width: 100%; display: block; border-radius: 10px;
+      border: 1px solid #223750; background: #070d16;
+    }
+    .bezel-caption {
+      margin: 10px 2px 0; font-size: 0.8rem; color: #9fb3ce;
+      display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+    }
+
+    /* Sections */
+    .section { padding: 48px 0; }
+    .section-alt {
+      background: var(--bg-alt);
+      border-top: 1px solid var(--border);
+      border-bottom: 1px solid var(--border);
+    }
+    .section-tag {
+      display: inline-block; font-family: var(--font-mono);
+      font-size: 0.74rem; font-weight: 700; text-transform: uppercase;
+      letter-spacing: 0.06em; color: var(--accent); margin-bottom: 6px;
+    }
+    .section h2 {
+      margin: 0 0 8px; font-size: clamp(1.45rem, 2.5vw, 2rem);
+      letter-spacing: -0.02em;
+    }
+    .section-sub { margin: 0 0 24px; color: var(--muted); max-width: 68ch; }
+
+    /* Bento Grid */
+    .bento-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+    }
+    @media (max-width: 960px) {
+      .bento-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 620px) {
+      .bento-grid { grid-template-columns: 1fr; }
+    }
     .card {
-      background: var(--card); border: 1px solid var(--border);
-      border-radius: 10px; padding: 16px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px 20px;
+      display: flex; flex-direction: column; gap: 8px;
     }
-    .card h3 { margin: 0 0 6px; font-size: 1rem; color: var(--accent); }
+    .card-tag {
+      font-family: var(--font-mono); font-size: 0.72rem; font-weight: 700;
+      color: var(--accent); text-transform: uppercase; letter-spacing: 0.05em;
+    }
+    .card h3 { margin: 0; font-size: 1.08rem; }
     .card p { margin: 0; color: var(--muted); font-size: 0.92rem; }
+    .card-links { margin-top: auto; padding-top: 8px; display: flex; gap: 12px; flex-wrap: wrap; font-size: 0.88rem; font-weight: 600; }
+
+    /* Quickstart Tabs */
+    .tabs-shell {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+    }
+    .tab-bar {
+      display: flex; flex-wrap: wrap; gap: 6px;
+      padding: 12px 14px; background: var(--panel-2);
+      border-bottom: 1px solid var(--border);
+    }
+    .tab-btn {
+      font: inherit; font-size: 0.86rem; font-weight: 600;
+      padding: 7px 12px; border-radius: var(--radius-sm);
+      border: 1px solid var(--border); background: var(--panel);
+      color: var(--muted); cursor: pointer;
+    }
+    .tab-btn:hover { color: var(--text); border-color: var(--accent); }
+    .tab-btn.active {
+      background: color-mix(in srgb, var(--accent) 16%, var(--panel));
+      color: var(--accent); border-color: var(--accent);
+    }
+    .tab-panel { display: none; padding: 18px 20px; }
+    .tab-panel.active { display: block; }
+    .tab-head {
+      display: flex; justify-content: space-between; align-items: baseline;
+      gap: 12px; flex-wrap: wrap; margin-bottom: 10px;
+    }
+    .tab-head h3 { margin: 0; font-size: 1.05rem; }
+    .copy-btn {
+      font-family: var(--font-mono); font-size: 0.78rem; font-weight: 600;
+      padding: 5px 10px; border-radius: 6px; cursor: pointer;
+      border: 1px solid var(--border-hi); background: var(--panel-2); color: var(--text);
+    }
+    .copy-btn:hover { border-color: var(--accent); color: var(--accent); }
+    .code-block {
+      margin: 0; padding: 14px 16px; border-radius: var(--radius-sm);
+      background: #080e17; color: #d8e6f8; border: 1px solid #22344b;
+      overflow-x: auto; font-size: 0.84rem; line-height: 1.5;
+    }
+
+    /* WASM Inspector */
     .inspector {
-      background: var(--card); border: 1px solid var(--border);
-      border-radius: 10px; padding: 18px; margin-top: 16px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px;
     }
+    .inspector-head {
+      display: flex; justify-content: space-between; align-items: center;
+      gap: 12px; flex-wrap: wrap; margin-bottom: 14px;
+    }
+    .badge {
+      font-family: var(--font-mono); font-size: 0.75rem; font-weight: 700;
+      padding: 3px 10px; border-radius: 999px; border: 1px solid var(--border);
+    }
+    .badge-ok { color: var(--emerald); border-color: var(--emerald); background: rgba(16, 185, 129, 0.1); }
+    .badge-warn { color: var(--amber); border-color: var(--amber); background: rgba(245, 158, 11, 0.1); }
     .controls { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; align-items: center; }
-    button, select {
-      background: #21262d; color: var(--text); border: 1px solid var(--border);
-      border-radius: 6px; padding: 6px 11px; cursor: pointer; font: inherit; font-size: 0.88rem;
+    .controls select, .controls button {
+      font: inherit; font-size: 0.84rem; font-weight: 600;
+      padding: 6px 11px; border-radius: 8px;
+      border: 1px solid var(--border-hi); background: var(--panel-2);
+      color: var(--text); cursor: pointer;
     }
-    button:hover { border-color: var(--accent); }
+    .controls button:hover, .controls select:hover { border-color: var(--accent); }
+    .controls .btn-decode {
+      background: var(--accent); color: var(--on-accent); border-color: var(--accent);
+    }
     textarea {
-      width: 100%; min-height: 92px; padding: 10px; border-radius: 6px;
-      border: 1px solid var(--border); background: #090d12; color: #c9d1d9;
-      font: 13px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; resize: vertical;
+      width: 100%; min-height: 92px; padding: 11px 13px;
+      border-radius: var(--radius-sm);
+      border: 1px solid #263952; background: #080e17; color: #dbeafe;
+      font: 13px/1.45 var(--font-mono); resize: vertical;
     }
-    pre {
-      background: #090d12; border: 1px solid var(--border); border-radius: 6px;
-      padding: 12px; overflow: auto; font: 13px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace;
-      margin: 12px 0 0; max-height: 320px;
+    .scope-canvas {
+      display: none; width: 100%; height: 156px; margin-top: 12px;
+      background: #070d16; border: 1px solid #263952; border-radius: var(--radius-sm);
     }
-    canvas {
-      display: none; width: 100%; height: 140px; margin-top: 12px;
-      background: #090d12; border: 1px solid var(--border); border-radius: 6px;
+    .output-pre {
+      margin: 12px 0 0; padding: 13px 15px; max-height: 340px; overflow: auto;
+      border-radius: var(--radius-sm); border: 1px solid #263952;
+      background: #080e17; color: #d6e4f7; font-size: 13px; line-height: 1.48;
     }
-    .badge { font-size: 0.78rem; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border); }
-    .ok { color: var(--ok); border-color: var(--ok); }
-    .warn { color: var(--warn); border-color: var(--warn); }
-    code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.9em; }
+
+    /* Callout */
+    .callout {
+      border-radius: var(--radius);
+      padding: 18px 20px;
+      border: 1px solid color-mix(in srgb, var(--amber) 50%, var(--border));
+      background: color-mix(in srgb, var(--amber) 9%, var(--panel));
+    }
+    .callout h3 { margin: 0 0 6px; font-size: 1rem; color: var(--amber); }
+    .callout p { margin: 0; font-size: 0.92rem; }
+
+    /* Footer */
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 28px 0 42px;
+      font-size: 0.86rem;
+      color: var(--muted);
+    }
+    .footer-row {
+      display: flex; justify-content: space-between; align-items: center;
+      flex-wrap: wrap; gap: 14px; margin-bottom: 10px;
+    }
+    .footer-links { display: flex; flex-wrap: wrap; gap: 14px; }
   </style>
 </head>
 <body>
-<main>
-  <header>
-    <h1>ft891-rs</h1>
-    <p class="sub">Clean-room <code>#![no_std]</code> Rust SDK for the Yaesu FT-891: custom ESP32 control heads, inline separation-cable taps &amp; enhancers, complete CAT rig control, terminal radio, and live H8SX <code>RadioSim</code> tests.</p>
-    <div class="nav">
-      <a class="pill" href="./doc/ft891_head/index.html">API: ft891-head</a>
-      <a class="pill" href="./doc/ft891_cat/index.html">API: ft891-cat</a>
-      <a class="pill" href="./doc/ft891_radiosim/index.html">API: ft891-radiosim</a>
-      <a class="pill" href="https://github.com/rwjblue/ft891-rs">GitHub Repo</a>
-      <a class="pill" href="https://github.com/rwjblue/ft-891-firmware-study/blob/main/docs/main-panel-protocol.md">MAIN ↔ PANEL Spec</a>
-      <a class="pill" href="https://ft891.n1rwj.com/">ft891.n1rwj.com ↗</a>
+  <nav class="site-nav" aria-label="Primary">
+    <div class="nav-inner">
+      <div class="brand-group">
+        <a href="#top" class="brand">
+          <span class="brand-dot" aria-hidden="true"></span>
+          <span><strong>ft891-rs</strong> · Rust SDK</span>
+        </a>
+        <a href="https://n1rwj.com" target="_blank" rel="noopener" class="collab-badge" title="Built by Robert Jackson (N1RWJ)">N1RWJ</a>
+      </div>
+      <div class="nav-links">
+        <a href="#crates">Crates</a>
+        <a href="#quickstarts">Quickstarts</a>
+        <a href="#inspector">Wire Inspector</a>
+        <a href="./doc/ft891_head/index.html">API Docs</a>
+        <a href="https://ft891.n1rwj.com/sdk.html">ft891.n1rwj.com ↗</a>
+        <a href="https://github.com/rwjblue/ft891-rs" class="nav-pill" target="_blank" rel="noopener">GitHub ↗</a>
+        <button type="button" id="themeToggle" class="theme-btn" title="Toggle light/dark theme" aria-label="Toggle color theme">◐</button>
+      </div>
+    </div>
+  </nav>
+
+  <header id="top" class="hero">
+    <div class="hero-glow" aria-hidden="true"></div>
+    <div class="container hero-grid">
+      <div>
+        <span class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span> Clean-Room #![no_std] Rust · MIT</span>
+        <h1>Custom Control Heads &amp; Rust SDK for the FT-891</h1>
+        <p class="hero-byline">
+          <span>By</span>
+          <a href="https://n1rwj.com" target="_blank" rel="noopener"><strong>Robert Jackson</strong></a>
+          <span class="callsign-tag">N1RWJ</span>
+          <span>· Companion to <a href="https://ft891.n1rwj.com/">ft891.n1rwj.com</a></span>
+        </p>
+        <p class="hero-lead">
+          Build an ESP32 color-TFT control head, sniff or enhance the 6-pin separation cable inline, drive your radio over USB CAT or a Raspberry Pi <code>rigctld</code> daemon, and test against live stock <code>MAIN 01-10</code> firmware with <code>ft891-radiosim</code>.
+        </p>
+        <div class="cta-row">
+          <a href="#inspector" class="btn btn-primary">Try Wire &amp; CAT Inspector ↓</a>
+          <a href="#quickstarts" class="btn btn-secondary">Quickstarts</a>
+          <a href="./doc/ft891_head/index.html" class="btn btn-ghost">Rustdoc →</a>
+        </div>
+        <p class="small muted">
+          Core crates are <code>#![no_std]</code>, zero-allocation, and <code>#![forbid(unsafe_code)]</code>.
+          Zero Yaesu firmware or manual content included.
+        </p>
+      </div>
+
+      <div class="rig-bezel" aria-label="320 by 240 color TFT custom control head preview">
+        <div class="rig-bezel-top">
+          <span>FT-891 · ESP32 320×240 TFT HEAD (ft891-tft-ui)</span>
+          <span class="rig-leds"><span class="led led-rx"></span>RX <span class="led led-tx"></span>TX</span>
+        </div>
+        <svg class="tft-screen" viewBox="0 0 320 240" role="img" aria-label="320x240 TFT control head showing 14.074.000 MHz USB, S9+20 meter, 151-bin spectrum, and waterfall">
+          <rect width="320" height="240" fill="#070d16" />
+          <!-- Top status bar -->
+          <rect width="320" height="22" fill="#0f1b2e" />
+          <text x="8" y="15" fill="#52c9fb" font-family="JetBrains Mono, monospace" font-size="10" font-weight="700">VFO-A</text>
+          <rect x="48" y="4" width="32" height="14" rx="3" fill="#0ea5e9" />
+          <text x="64" y="14" text-anchor="middle" fill="#04131e" font-family="JetBrains Mono, monospace" font-size="9.5" font-weight="700">USB</text>
+          <text x="90" y="15" fill="#94a3b8" font-family="JetBrains Mono, monospace" font-size="9">IPO · ATT OFF · DNR 3</text>
+          <text x="312" y="15" text-anchor="end" fill="#68e7b9" font-family="JetBrains Mono, monospace" font-size="10" font-weight="700">13.4V</text>
+          <!-- Main frequency readout -->
+          <text x="10" y="64" fill="#f8fafc" font-family="JetBrains Mono, monospace" font-size="34" font-weight="700" letter-spacing="-0.5">14.074.000</text>
+          <text x="312" y="44" text-anchor="end" fill="#ffcf66" font-family="JetBrains Mono, monospace" font-size="10" font-weight="700">20m · 50W</text>
+          <text x="312" y="62" text-anchor="end" fill="#94a3b8" font-family="JetBrains Mono, monospace" font-size="9.5">B 14.076.00</text>
+          <!-- S-meter bar -->
+          <text x="10" y="82" fill="#94a3b8" font-family="JetBrains Mono, monospace" font-size="9">S</text>
+          <rect x="22" y="74" width="234" height="9" rx="2" fill="#132238" />
+          <rect x="22" y="74" width="142" height="9" rx="2" fill="#38bdf8" />
+          <rect x="164" y="74" width="36" height="9" rx="1" fill="#ffcf66" />
+          <text x="312" y="82" text-anchor="end" fill="#52c9fb" font-family="JetBrains Mono, monospace" font-size="9.5" font-weight="700">S9+20</text>
+          <!-- 151-bin spectrum + waterfall -->
+          <rect x="8" y="92" width="304" height="58" rx="4" fill="#091322" stroke="#1e3450" />
+          <line x1="8" y1="112" x2="312" y2="112" stroke="#162840" stroke-dasharray="3 3" />
+          <line x1="8" y1="132" x2="312" y2="132" stroke="#162840" stroke-dasharray="3 3" />
+          <path d="M12 146 L28 144 L44 142 L60 144 L76 136 L86 122 L94 139 L114 144 L132 141 L148 128 L160 100 L170 129 L188 143 L208 141 L224 118 L234 138 L254 144 L276 140 L294 144 L308 145 L308 149 L12 149 Z" fill="rgba(56,189,248,0.28)" />
+          <path d="M12 146 L28 144 L44 142 L60 144 L76 136 L86 122 L94 139 L114 144 L132 141 L148 128 L160 100 L170 129 L188 143 L208 141 L224 118 L234 138 L254 144 L276 140 L294 144 L308 145" fill="none" stroke="#52c9fb" stroke-width="1.8" />
+          <!-- Waterfall strip -->
+          <rect x="8" y="154" width="304" height="54" rx="4" fill="#071226" stroke="#1e3450" />
+          <rect x="82" y="155" width="9" height="52" fill="#0284c7" opacity="0.65" />
+          <rect x="155" y="155" width="11" height="52" fill="#f59e0b" opacity="0.88" />
+          <rect x="158" y="155" width="5" height="52" fill="#fef08a" opacity="0.92" />
+          <rect x="220" y="155" width="9" height="52" fill="#22d3ee" opacity="0.72" />
+          <!-- Soft-key footer bar -->
+          <rect x="8" y="214" width="56" height="19" rx="4" fill="#132238" stroke="#284162" />
+          <text x="36" y="227" text-anchor="middle" fill="#cbd5e1" font-family="JetBrains Mono, monospace" font-size="9" font-weight="700">F·P1</text>
+          <rect x="70" y="214" width="76" height="19" rx="4" fill="#0c2a42" stroke="#38bdf8" />
+          <text x="108" y="227" text-anchor="middle" fill="#7dd3fc" font-family="JetBrains Mono, monospace" font-size="9" font-weight="700">A: WDH 3K</text>
+          <rect x="152" y="214" width="76" height="19" rx="4" fill="#132238" stroke="#284162" />
+          <text x="190" y="227" text-anchor="middle" fill="#cbd5e1" font-family="JetBrains Mono, monospace" font-size="9" font-weight="700">B: SCP</text>
+          <rect x="234" y="214" width="78" height="19" rx="4" fill="#132238" stroke="#284162" />
+          <text x="273" y="227" text-anchor="middle" fill="#cbd5e1" font-family="JetBrains Mono, monospace" font-size="9" font-weight="700">C: PWR</text>
+        </svg>
+        <div class="bezel-caption">
+          <span><code>ft891-tft-ui</code> · <code>#![no_std]</code> <code>embedded-graphics</code></span>
+          <span>115,200 8N2 · <code>DirtyFlags</code> partial redraw</span>
+        </div>
+      </div>
     </div>
   </header>
 
-  <section class="grid">
-    <div class="card">
-      <h3>ESP32 Custom Heads</h3>
-      <p><code>ft891-head</code> is <code>#![no_std]</code>, zero-alloc, with <code>RadioState</code> + <code>DirtyFlags</code> for fast partial SPI TFT redraws and optional <code>embedded-io</code> / <code>embedded-io-async</code> traits.</p>
-    </div>
-    <div class="card">
-      <h3>Inline Wire Tap &amp; Bridge</h3>
-      <p><code>PassiveTap</code> sniffs both directions with zero TX; <code>BridgeSession</code> sits inline between MAIN and stock PANEL to inject extra controls or custom LCD overlays.</p>
-    </div>
-    <div class="card">
-      <h3>Complete CAT &amp; RPi</h3>
-      <p><code>ft891-cat</code> covers the full documented FT-891 CAT surface plus <code>Ft891Client</code> and <code>ft891-catd</code> (Hamlib <code>rigctld</code>-compatible TCP multiplexer).</p>
-    </div>
-    <div class="card">
-      <h3>Terminal Radio &amp; RadioSim</h3>
-      <p><code>ft891-tui-head</code> runs full-screen over USB CAT, Panel UART, or live stock <code>MAIN 01-10</code> firmware via self-contained <code>ft891-radiosim</code>.</p>
-    </div>
-  </section>
+  <main>
+    <section id="crates" class="section">
+      <div class="container">
+        <span class="section-tag">Workspace Architecture</span>
+        <h2>One clean-room Rust workspace, from bare metal to desktop</h2>
+        <p class="section-sub">Use just the protocol codec on an ESP32, add a 320×240 TFT UI, sniff the separation cable, or run a full-screen terminal radio and Hamlib <code>rigctld</code> server on a Raspberry Pi.</p>
 
-  <h2>Interactive Wire-Frame &amp; CAT Inspector <span id="wasmStatus" class="badge warn">Loading WASM…</span></h2>
-  <section class="inspector">
-    <div class="controls">
-      <label>Stream:
-        <select id="mode">
-          <option value="main">MAIN → PANEL (hex, 115,200 8N2)</option>
-          <option value="head">PANEL → MAIN (hex, 115,200 8N2)</option>
-          <option value="cat">CAT ASCII (; delimited)</option>
-        </select>
-      </label>
-      <button id="btnDecode">Decode</button>
-      <button data-sample="op_20m" data-mode="main">Sample: 0x20 20m USB</button>
-      <button data-sample="scope_20m" data-mode="main">Sample: 0x21 151-bin Scope</button>
-      <button data-sample="led_tx" data-mode="main">Sample: 0x31 TX LED</button>
-      <button data-sample="f0_ready" data-mode="head">Sample: 0xf0 Ready</button>
-      <button data-sample="e0_band" data-mode="head">Sample: 0xe0 [BAND]</button>
-      <button data-sample="e1_encoders" data-mode="head">Sample: 0xe1 Encoders</button>
-      <button data-sample="cat_sample" data-mode="cat">Sample: CAT Replies</button>
+        <div class="bento-grid">
+          <article class="card">
+            <span class="card-tag">#![no_std] · Panel Link</span>
+            <h3><code>ft891-head</code></h3>
+            <p>Full 115,200 8N2 MAIN ↔ PANEL wire codec, <code>HeadSession</code> keepalive FSM, <code>RadioState</code> + <code>DirtyFlags</code>, <code>PassiveTap</code> sniffer, <code>BridgeSession</code> inline proxy, and optional <code>embedded-io</code> / <code>embedded-io-async</code>.</p>
+            <div class="card-links">
+              <a href="./doc/ft891_head/index.html">API Docs →</a>
+              <a href="https://github.com/rwjblue/ft-891-firmware-study/blob/main/docs/main-panel-protocol.md" target="_blank" rel="noopener">Wire Spec ↗</a>
+            </div>
+          </article>
+
+          <article class="card">
+            <span class="card-tag">#![no_std] · 89 Commands</span>
+            <h3><code>ft891-cat</code></h3>
+            <p>Complete documented FT-891 ASCII CAT encoder &amp; parser, high-level <code>Ft891Client</code> facade, <code>std::io</code> + <code>embedded-io</code> transports, and a field-tested <a href="https://github.com/rwjblue/ft891-rs/blob/main/docs/cat-quirks.md" target="_blank" rel="noopener">CAT Quirks Guide</a>.</p>
+            <div class="card-links">
+              <a href="./doc/ft891_cat/index.html">API Docs →</a>
+            </div>
+          </article>
+
+          <article class="card">
+            <span class="card-tag">#![no_std] · embedded-graphics</span>
+            <h3><code>ft891-tft-ui</code></h3>
+            <p>Reference 320×240 color TFT dashboard driven directly by <code>RadioState</code> + <code>DirtyFlags</code>: frequency, mode, S-meter, 151-bin spectrum + waterfall ring buffer, and F-LIST/popup overlays.</p>
+            <div class="card-links">
+              <a href="./doc/ft891_tft_ui/index.html">API Docs →</a>
+            </div>
+          </article>
+
+          <article class="card">
+            <span class="card-tag">Self-Contained H8SX Sim</span>
+            <h3><code>ft891-radiosim</code></h3>
+            <p>Vendors the MIT C99 H8SX + DSP simulator so downstream tests boot a real local stock <code>MAIN 01-10</code> image with zero external checkout — test custom heads, bridges, and CAT clients in CI.</p>
+            <div class="card-links">
+              <a href="./doc/ft891_radiosim/index.html">API Docs →</a>
+            </div>
+          </article>
+
+          <article class="card">
+            <span class="card-tag">Terminal Radio</span>
+            <h3><code>ft891-tui-head</code></h3>
+            <p>Full-screen <code>ratatui</code> operator console with live frequency, S-meter, 151-bin spectrum, and keyboard rig control over USB CAT, Panel UART, <code>RadioSim</code>, or offline mock base.</p>
+            <div class="card-links">
+              <a href="https://github.com/rwjblue/ft891-rs/tree/main/crates/ft891-tui-head" target="_blank" rel="noopener">Source ↗</a>
+            </div>
+          </article>
+
+          <article class="card">
+            <span class="card-tag">Bench &amp; RPi Daemons</span>
+            <h3><code>ft891-probe</code> &amp; <code>ft891-catd</code></h3>
+            <p><code>ft891-probe</code> records and replays timestamped JSONL separation-cable captures. <code>ft891-catd</code> is a lightweight Hamlib <code>rigctld</code>-compatible TCP multiplexer for WSJT-X, Pat, and fldigi.</p>
+            <div class="card-links">
+              <a href="https://github.com/rwjblue/ft891-rs/tree/main/crates/ft891-catd" target="_blank" rel="noopener">ft891-catd ↗</a>
+              <a href="https://github.com/rwjblue/ft891-rs/tree/main/crates/ft891-probe" target="_blank" rel="noopener">ft891-probe ↗</a>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="quickstarts" class="section section-alt">
+      <div class="container">
+        <span class="section-tag">Copy &amp; Run</span>
+        <h2>Pick your starting point</h2>
+        <p class="section-sub">Every mode shares the same typed wire and CAT primitives — start on your laptop with <code>RadioSim</code> or <code>--mock</code>, then flash to hardware when ready.</p>
+
+        <div class="tabs-shell">
+          <div class="tab-bar" role="tablist" aria-label="Quickstart targets">
+            <button type="button" class="tab-btn active" role="tab" aria-selected="true" data-tab="esp32">ESP32 Custom Head</button>
+            <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="tap">Inline Wire Tap</button>
+            <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="tui">USB Terminal Radio</button>
+            <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="rpi">RPi rigctld</button>
+            <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="cat">Rust CAT Client</button>
+          </div>
+
+          <div class="tab-panel active" data-panel="esp32">
+            <div class="tab-head">
+              <h3><code>#![no_std]</code> ESP32 Control Head with 320×240 TFT</h3>
+              <button type="button" class="copy-btn" data-copy="code-esp32">Copy</button>
+            </div>
+            <pre class="code-block" id="code-esp32"><code>use ft891_head::{HeadSession, RadioState, DirtyFlags, Key};
+use ft891_tft_ui::{TftDashboard, WaterfallHistory};
+
+let mut session = HeadSession::new();
+let mut state = RadioState::new();
+let mut dirty = DirtyFlags::ALL;
+let mut waterfall = WaterfallHistory::new();
+
+// In your 115,200 8N2 UART + 10 ms tick loop:
+for frame in session.feed_rx(&amp;rx_buf[..n]) {
+    dirty |= state.apply(&amp;frame);
+    if let ft891_head::MainFrame::Scope(s) = &amp;frame {
+        waterfall.push_bins(&amp;s.bins);
+    }
+}
+if !dirty.is_empty() {
+    TftDashboard::draw_dirty(&amp;mut spi_tft, &amp;state, &amp;waterfall, dirty)?;
+    dirty = DirtyFlags::empty();
+}</code></pre>
+          </div>
+
+          <div class="tab-panel" data-panel="tap">
+            <div class="tab-head">
+              <h3>Passive Sniffer or Inline Separation-Cable Enhancer</h3>
+              <button type="button" class="copy-btn" data-copy="code-tap">Copy</button>
+            </div>
+            <pre class="code-block" id="code-tap"><code># Passive tap: live decode + timestamped JSONL capture (zero TX on wire)
+cargo run -p ft891-probe -- --main-rx /dev/ttyUSB0 --head-rx /dev/ttyUSB1 \
+  --record capture.jsonl
+
+# Offline replay later on your laptop (no radio required):
+cargo run -p ft891-probe -- --replay capture.jsonl</code></pre>
+          </div>
+
+          <div class="tab-panel" data-panel="tui">
+            <div class="tab-head">
+              <h3>Full-Screen Terminal Radio (<code>ft891-tui-head</code>)</h3>
+              <button type="button" class="copy-btn" data-copy="code-tui">Copy</button>
+            </div>
+            <pre class="code-block" id="code-tui"><code># Try immediately with offline mock base:
+cargo run -p ft891-tui-head -- --mock
+
+# Or boot real local stock MAIN 01-10 firmware in RadioSim:
+cargo run -p ft891-tui-head -- --sim ~/Downloads/AH065_M_V0110.SFL
+
+# Or control your physical FT-891 over Enhanced USB CAT:
+cargo run -p ft891-tui-head -- --cat /dev/cu.SLAB_USBtoUART --baud 38400</code></pre>
+          </div>
+
+          <div class="tab-panel" data-panel="rpi">
+            <div class="tab-head">
+              <h3>Raspberry Pi Hamlib <code>rigctld</code> Multiplexer (<code>ft891-catd</code>)</h3>
+              <button type="button" class="copy-btn" data-copy="code-rpi">Copy</button>
+            </div>
+            <pre class="code-block" id="code-rpi"><code># Share one FT-891 Enhanced USB CAT port with WSJT-X, Pat, fldigi, and loggers:
+cargo run -p ft891-catd -- --port /dev/ttyUSB0 --baud 38400 --listen 127.0.0.1:4532
+
+# Point any Hamlib client at rig model 2 (NET rigctl), 127.0.0.1:4532:
+printf 'f\nm\ns\n' | nc 127.0.0.1 4532</code></pre>
+          </div>
+
+          <div class="tab-panel" data-panel="cat">
+            <div class="tab-head">
+              <h3>Typed Rust CAT Client (<code>ft891-cat</code>)</h3>
+              <button type="button" class="copy-btn" data-copy="code-cat">Copy</button>
+            </div>
+            <pre class="code-block" id="code-cat"><code>use ft891_cat::{CatTransport, Ft891Client, Mode};
+
+let mut rig = Ft891Client::new(CatTransport::new(serial_port));
+rig.set_vfo_a_hz(14_074_000)?;
+rig.set_mode(Mode::DataUsb)?;
+let hz = rig.vfo_a_hz()?;
+let smeter = rig.s_meter()?;
+println!("Listening on {hz} Hz (S-meter raw {smeter})");</code></pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="inspector" class="section">
+      <div class="container">
+        <span class="section-tag">Runs 100% Locally in Browser</span>
+        <div class="inspector-head">
+          <div>
+            <h2>Interactive Wire-Frame &amp; CAT Inspector</h2>
+            <p class="section-sub" style="margin-bottom: 0;">Powered by the real <code>ft891-head</code> and <code>ft891-cat</code> Rust crates compiled to an 88 KB zero-dependency WebAssembly module.</p>
+          </div>
+          <span id="wasmStatus" class="badge badge-warn">Loading WASM…</span>
+        </div>
+
+        <div class="inspector">
+          <div class="controls">
+            <label>Stream:
+              <select id="mode">
+                <option value="main">MAIN → PANEL (hex, 115,200 8N2)</option>
+                <option value="head">PANEL → MAIN (hex, 115,200 8N2)</option>
+                <option value="cat">CAT ASCII (; delimited)</option>
+              </select>
+            </label>
+            <button type="button" id="btnDecode" class="btn-decode">Decode</button>
+            <button type="button" data-sample="op_20m" data-mode="main">0x20 20m USB</button>
+            <button type="button" data-sample="scope_20m" data-mode="main">0x21 151-bin Scope</button>
+            <button type="button" data-sample="led_tx" data-mode="main">0x31 TX LED</button>
+            <button type="button" data-sample="f0_ready" data-mode="head">0xf0 Ready</button>
+            <button type="button" data-sample="e0_band" data-mode="head">0xe0 [BAND]</button>
+            <button type="button" data-sample="e1_encoders" data-mode="head">0xe1 Encoders</button>
+            <button type="button" data-sample="cat_sample" data-mode="cat">CAT Replies</button>
+          </div>
+          <textarea id="input" aria-label="Wire bytes or CAT text" placeholder="Paste hex bytes (e.g. 31 40 71) or CAT replies (e.g. FA014074000;MD02;)…"></textarea>
+          <canvas id="scopeCanvas" class="scope-canvas" width="960" height="156" aria-label="Decoded 151-bin spectrum scope plot"></canvas>
+          <pre id="output" class="output-pre">Waiting for ft891_wasm.wasm…</pre>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-alt">
+      <div class="container">
+        <div class="callout">
+          <h3>Hardware safety &amp; verification status</h3>
+          <p>
+            Every protocol parser, <code>HeadSession</code> handshake, <code>BridgeSession</code> inline proxy, CAT command, and <code>rigctld</code> path is verified against live stock <code>MAIN 01-10</code> firmware inside <code>ft891-radiosim</code>, but <strong>physical separation-cable wiring has not yet been bench-verified on a live FT-891</strong>. Always measure idle UART voltage on your radio and use proper 3.3 V ↔ 5 V level shifting and series protection before connecting an ESP32 or USB-UART adapter to the 6-pin head connector — see <a href="https://github.com/rwjblue/ft891-rs/blob/main/docs/hardware-interface.md" target="_blank" rel="noopener">docs/hardware-interface.md ↗</a>.
+          </p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container">
+      <div class="footer-row">
+        <div><strong>ft891-rs</strong> · MIT Licensed · Not affiliated with Yaesu Musen Co., Ltd.</div>
+        <div class="footer-links">
+          <a href="https://ft891.n1rwj.com/sdk.html">FT-891 Open Firmware SDK Page ↗</a>
+          <a href="https://github.com/rwjblue/ft891-rs" target="_blank" rel="noopener">ft891-rs Repo ↗</a>
+          <a href="https://github.com/rwjblue/ft-891-firmware-study/blob/main/docs/main-panel-protocol.md" target="_blank" rel="noopener">Protocol Spec ↗</a>
+          <a href="./doc/ft891_head/index.html">ft891-head docs</a>
+          <a href="./doc/ft891_cat/index.html">ft891-cat docs</a>
+          <a href="./doc/ft891_tft_ui/index.html">ft891-tft-ui docs</a>
+          <a href="./doc/ft891_radiosim/index.html">ft891-radiosim docs</a>
+        </div>
+      </div>
+      <div>Built by <a href="https://n1rwj.com" target="_blank" rel="noopener">Robert Jackson (N1RWJ)</a>. Clean-room implementation; no Yaesu firmware or manual content is hosted or distributed here.</div>
     </div>
-    <textarea id="input" placeholder="Paste hex bytes (e.g. 31 40 71) or CAT replies (e.g. FA014074000;MD02;)…"></textarea>
-    <canvas id="scopeCanvas" width="960" height="140"></canvas>
-    <pre id="output">Waiting for ft891_wasm.wasm…</pre>
-  </section>
-</main>
+  </footer>
 
 <script>
+// Theme toggle
+document.getElementById('themeToggle').addEventListener('click', () => {
+  const root = document.documentElement;
+  const current = root.dataset.theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+  const next = current === 'dark' ? 'light' : 'dark';
+  root.style.colorScheme = next;
+  root.dataset.theme = next;
+  try { localStorage.setItem('ft891rs-theme', next); } catch {}
+});
+
+// Quickstart tabs
+const tabBtns = document.querySelectorAll('.tab-btn');
+const tabPanels = document.querySelectorAll('.tab-panel');
+for (const btn of tabBtns) {
+  btn.addEventListener('click', () => {
+    const id = btn.getAttribute('data-tab');
+    for (const b of tabBtns) {
+      const on = b === btn;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-selected', String(on));
+    }
+    for (const p of tabPanels) {
+      p.classList.toggle('active', p.getAttribute('data-panel') === id);
+    }
+  });
+}
+
+// Copy buttons
+for (const btn of document.querySelectorAll('.copy-btn')) {
+  btn.addEventListener('click', async () => {
+    const el = document.getElementById(btn.getAttribute('data-copy'));
+    if (!el) return;
+    try {
+      await navigator.clipboard.writeText(el.textContent);
+      const prev = btn.textContent;
+      btn.textContent = 'Copied!';
+      setTimeout(() => { btn.textContent = prev; }, 1400);
+    } catch {}
+  });
+}
+
+// WASM Inspector
 const statusEl = document.getElementById('wasmStatus');
 const modeEl = document.getElementById('mode');
 const inputEl = document.getElementById('input');
@@ -151,19 +794,32 @@ function drawScope(bins) {
   const ctx = canvas.getContext('2d');
   const w = canvas.width, h = canvas.height;
   ctx.clearRect(0, 0, w, h);
-  ctx.strokeStyle = '#30363d';
+  ctx.strokeStyle = '#1d324c';
+  ctx.lineWidth = 1;
   ctx.beginPath();
   for (let y = 1; y < 4; y++) {
     ctx.moveTo(0, (h * y) / 4);
     ctx.lineTo(w, (h * y) / 4);
   }
   ctx.stroke();
+
   const barW = w / bins.length;
-  ctx.fillStyle = '#38bdf8';
+  let peakIdx = 0, peakVal = 0;
   for (let i = 0; i < bins.length; i++) {
-    const bh = (bins[i] / 255) * (h - 10);
-    ctx.fillRect(i * barW, h - bh, Math.max(1, barW - 1), bh);
+    if (bins[i] > peakVal) { peakVal = bins[i]; peakIdx = i; }
   }
+  const grad = ctx.createLinearGradient(0, 0, 0, h);
+  grad.addColorStop(0, '#ffcf66');
+  grad.addColorStop(0.35, '#52c9fb');
+  grad.addColorStop(1, '#0284c7');
+  ctx.fillStyle = grad;
+  for (let i = 0; i < bins.length; i++) {
+    const bh = (bins[i] / 255) * (h - 14);
+    ctx.fillRect(i * barW, h - bh, Math.max(1.5, barW - 1), bh);
+  }
+  ctx.fillStyle = '#94a3b8';
+  ctx.font = '12px JetBrains Mono, monospace';
+  ctx.fillText(`151 bins · peak bin ${peakIdx} (${peakVal}/255)`, 10, 18);
 }
 
 function runDecode() {
@@ -172,12 +828,7 @@ function runDecode() {
   const inPtr = wasm.in_ptr();
   const cap = wasm.in_cap();
   const mem = new Uint8Array(wasm.memory.buffer, inPtr, cap);
-  let bytes;
-  if (mode === 'cat') {
-    bytes = new TextEncoder().encode(inputEl.value);
-  } else {
-    bytes = hexToBytes(inputEl.value);
-  }
+  const bytes = mode === 'cat' ? new TextEncoder().encode(inputEl.value) : hexToBytes(inputEl.value);
   const n = Math.min(bytes.length, cap);
   mem.set(bytes.subarray(0, n));
   const outLen = mode === 'main' ? wasm.decode_main(n)
@@ -203,7 +854,7 @@ async function boot() {
     const { instance } = await WebAssembly.instantiate(bytes, {});
     wasm = instance.exports;
     statusEl.textContent = 'WASM Ready (ft891-head + ft891-cat)';
-    statusEl.className = 'badge ok';
+    statusEl.className = 'badge badge-ok';
     samples = JSON.parse(readOut(wasm.sample_frames()));
     modeEl.value = 'main';
     inputEl.value = samples.scope_20m;
