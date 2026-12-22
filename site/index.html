@@ -21,11 +21,12 @@
     })();
   </script>
   <style>
+    /* Offline fallback tokens — automatically overridden by https://ft891.n1rwj.com/tokens.css when online. */
     :root {
       color-scheme: light dark;
       --bg: light-dark(#f6f9fc, #070a10);
       --bg-alt: light-dark(#edf3f9, #0b1019);
-      --panel: light-dark(#ffffff, #101723);
+      --panel: light-dark(#fff, #101723);
       --panel-2: light-dark(#f1f6fa, #151f2f);
       --panel-3: light-dark(#e2edf6, #1a2639);
       --border: light-dark(#c1d1df, #334660);
@@ -34,16 +35,20 @@
       --muted: light-dark(#384e65, #b3c5df);
       --accent: light-dark(#005476, #52c9fb);
       --accent-2: light-dark(#006174, #22d3ee);
-      --on-accent: light-dark(#ffffff, #04131e);
+      --on-accent: light-dark(#fff, #04131e);
       --amber: light-dark(#743900, #ffcf66);
       --emerald: light-dark(#00553f, #68e7b9);
+      --rose: light-dark(#952840, #ff99a9);
       --danger: light-dark(#971d2c, #ffaaaa);
-      --shadow: light-dark(rgb(25 55 85 / 14%), rgb(0 0 0 / 42%));
+      --shadow: light-dark(rgb(25 55 85 / 14%), rgb(0 0 0 / 40%));
       --font-sans: "Space Grotesk", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
       --radius: 14px;
       --radius-sm: 9px;
     }
+  </style>
+  <link rel="stylesheet" href="https://ft891.n1rwj.com/tokens.css" />
+  <style>
     * { box-sizing: border-box; }
     html { scroll-behavior: smooth; }
     body {
