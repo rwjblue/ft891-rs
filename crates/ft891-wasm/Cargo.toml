@@ -10,8 +10,8 @@ publish = false
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-ft891-head = { path = "../ft891-head", default-features = false }
-ft891-cat = { path = "../ft891-cat", default-features = false }
+ft891-head.workspace = true
+ft891-cat.workspace = true
 
 [lints.rust]
 unsafe_code = "allow"

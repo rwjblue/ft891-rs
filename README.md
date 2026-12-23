@@ -25,13 +25,15 @@ The MAIN ↔ PANEL wire specification and hardware evaluation live in [ft-891-fi
 ```toml
 [dependencies]
 # For a custom control head (ESP32 or host):
-ft891-head = { git = "https://github.com/rwjblue/ft891-rs", default-features = false }
+ft891-head = { version = "0.1", default-features = false }
 # Standalone CAT rig control, or Tier-2 extra knobs/buttons on a custom head:
-ft891-cat = { git = "https://github.com/rwjblue/ft891-rs", default-features = false }
+ft891-cat = { version = "0.1", default-features = false }
+# Optional 320x240 color TFT renderer:
+ft891-tft-ui = "0.1"
 
 [dev-dependencies]
 # Optional: run tests directly against real stock MAIN 01-10 (.bin or .SFL)
-ft891-radiosim = { git = "https://github.com/rwjblue/ft891-rs" }
+ft891-radiosim = "0.1"
 ```
 
 ## Quickstart

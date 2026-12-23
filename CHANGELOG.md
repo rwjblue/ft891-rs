@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-23
+
 ### Added
 
 - `#![no_std]` zero-allocation `ft891-head` crate implementing the FT-891 MAIN ↔ PANEL `115,200 8N2` UART protocol, typed zero-copy decoders for all 11 MAIN display/LED commands (`0x20`–`0x76`) plus unframed DSP update codes (`0x5a`/`0x55`), head-to-MAIN builders (`0xf0`, `0xe0`, `0xe1`), sans-I/O `HeadSession`, stateful `RadioState` + `DirtyFlags`, `HeadParser` + `PassiveTap` zero-TX sniffer, `BridgeSession` inline MITM enhancer, optional `embedded-io`/`embedded-io-async` and `std::io` `HeadTransport`, JSONL wire capture, and pure-Rust `MockBase`.
@@ -15,3 +17,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `#![no_std]` zero-allocation `ft891-tft-ui` (`embedded-graphics` 320×240 `Rgb565` color TFT renderer with `DirtyFlags` partial redraws and a 32-row rolling spectrum waterfall) plus `examples/tft-preview` BMP screenshot generator.
 - `crates/ft891-wasm`, `site/index.html`, and `.github/workflows/pages.yml` publishing Rustdoc and a zero-dependency WebAssembly Wire-Frame & CAT Inspector to GitHub Pages.
 - Runnable examples, tools, and guides: `examples/demo-head` (`#![no_std]` app), `examples/tui-head` (full-screen `ratatui` terminal radio over USB CAT, Panel UART, `RadioSim`, or `MockBase`), `examples/ft891-probe` (bench wire sniffer & ACK latency profiler with capture/replay tests), `examples/ft891-catd` (Hamlib `rigctld`-compatible TCP server with loopback TCP integration tests), `examples/esp32-head` (`esp-hal` ESP32-S3 template), `docs/hardware-interface.md`, and `docs/cat-quirks.md`.
+
+[Unreleased]: https://github.com/rwjblue/ft891-rs/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/rwjblue/ft891-rs/releases/tag/v0.1.0

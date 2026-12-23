@@ -4,8 +4,15 @@ description = "Clean-room no_std Tier-2 FT-891 CAT command encoder and streaming
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+homepage.workspace = true
 repository.workspace = true
+readme.workspace = true
 rust-version.workspace = true
+keywords = ["yaesu", "ft891", "ham-radio", "cat", "no-std"]
+categories = ["no-std", "no-std::no-alloc", "embedded", "hardware-support"]
+
+[package.metadata.docs.rs]
+all-features = true
 
 [features]
 default = ["std"]
@@ -14,8 +21,8 @@ embedded-io = ["dep:embedded-io"]
 embedded-io-async = ["dep:embedded-io-async"]
 
 [dependencies]
-embedded-io = { version = "0.7", optional = true }
-embedded-io-async = { version = "0.7", optional = true }
+embedded-io = { workspace = true, optional = true }
+embedded-io-async = { workspace = true, optional = true }
 
 [lints]
 workspace = true

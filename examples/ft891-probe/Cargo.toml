@@ -7,9 +7,9 @@ license.workspace = true
 publish = false
 
 [dependencies]
-ft891-head = { path = "../../crates/ft891-head" }
-ft891-radiosim = { path = "../../crates/ft891-radiosim" }
-serialport = { version = "4.10", default-features = false }
+ft891-head = { workspace = true, default-features = true }
+ft891-radiosim.workspace = true
+serialport.workspace = true
 
 [lints]
 workspace = true

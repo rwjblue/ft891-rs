@@ -4,12 +4,16 @@ description = "Clean-room no_std embedded-graphics 320x240 color TFT renderer fo
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+homepage.workspace = true
 repository.workspace = true
+readme.workspace = true
 rust-version.workspace = true
+keywords = ["yaesu", "ft891", "ham-radio", "embedded-graphics", "no-std"]
+categories = ["no-std", "no-std::no-alloc", "embedded", "graphics"]
 
 [dependencies]
-embedded-graphics = "0.8"
-ft891-head = { path = "../ft891-head", default-features = false }
+embedded-graphics.workspace = true
+ft891-head.workspace = true
 
 [lints]
 workspace = true

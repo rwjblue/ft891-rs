@@ -2,13 +2,10 @@
 
 use std::env;
 use std::path::PathBuf;
-use std::process::Command;
 
 fn main() {
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
     let sim_core = manifest_dir.join("vendor/sim-core");
-    let out_dir = PathBuf::from(env::var("OUT_DIR").unwrap());
-    let cc = env::var("CC").unwrap_or_else(|_| "cc".to_string());
 
     let c_sources = [
         sim_core.join("h8sx.c"),
@@ -30,32 +27,15 @@ fn main() {
     ] {
         println!("cargo:rerun-if-changed={}", sim_core.join(hdr).display());
     }
-
-    let mut objs = Vec::with_capacity(c_sources.len());
-    for (idx, src) in c_sources.iter().enumerate() {
+    for src in &c_sources {
         println!("cargo:rerun-if-changed={}", src.display());
-        let obj = out_dir.join(format!("obj_{idx}.o"));
-        let status = Command::new(&cc)
-            .args(["-std=c99", "-O2", "-c"])
-            .arg(format!("-I{}", sim_core.display()))
-            .arg(src)
-            .arg("-o")
-            .arg(&obj)
-            .status()
-            .expect("failed to invoke C compiler");
-        assert!(status.success(), "cc failed on {}", src.display());
-        objs.push(obj);
     }
 
-    let lib_path = out_dir.join("libsim_bridge.a");
-    let status = Command::new("ar")
-        .arg("rcs")
-        .arg(&lib_path)
-        .args(&objs)
-        .status()
-        .expect("failed to invoke ar");
-    assert!(status.success(), "ar failed");
-
-    println!("cargo:rustc-link-search=native={}", out_dir.display());
-    println!("cargo:rustc-link-lib=static=sim_bridge");
+    cc::Build::new()
+        .flag_if_supported("-std=c99")
+        .opt_level(2)
+        .include(&sim_core)
+        .files(&c_sources)
+        .warnings(false)
+        .compile("sim_bridge");
 }

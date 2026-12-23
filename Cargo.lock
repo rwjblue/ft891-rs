@@ -509,6 +509,7 @@ dependencies = [
 name = "ft891-radiosim"
 version = "0.1.0"
 dependencies = [
+ "cc",
  "ft891-cat",
  "ft891-head",
 ]

@@ -8,11 +8,11 @@ publish = false
 
 [dependencies]
 crossterm = "0.29"
-ft891-cat = { path = "../../crates/ft891-cat" }
-ft891-head = { path = "../../crates/ft891-head" }
-ft891-radiosim = { path = "../../crates/ft891-radiosim" }
+ft891-cat = { workspace = true, default-features = true }
+ft891-head = { workspace = true, default-features = true }
+ft891-radiosim.workspace = true
 ratatui = "0.30"
-serialport = { version = "4.10", default-features = false }
+serialport.workspace = true
 
 [lints]
 workspace = true

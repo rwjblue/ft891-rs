@@ -7,11 +7,11 @@ license.workspace = true
 publish = false
 
 [dependencies]
-ft891-head = { path = "../../crates/ft891-head", default-features = false }
-ft891-cat = { path = "../../crates/ft891-cat", default-features = false }
+ft891-head.workspace = true
+ft891-cat.workspace = true
 
 [dev-dependencies]
-ft891-radiosim = { path = "../../crates/ft891-radiosim" }
+ft891-radiosim.workspace = true
 
 [lints]
 workspace = true
