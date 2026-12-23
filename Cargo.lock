@@ -463,7 +463,7 @@ checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
 
 [[package]]
 name = "ft891-cat"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "embedded-io",
  "embedded-io-async",
@@ -471,7 +471,7 @@ dependencies = [
 
 [[package]]
 name = "ft891-catd"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "ft891-cat",
  "ft891-head",
@@ -481,7 +481,7 @@ dependencies = [
 
 [[package]]
 name = "ft891-demo-head"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "ft891-cat",
  "ft891-head",
@@ -490,7 +490,7 @@ dependencies = [
 
 [[package]]
 name = "ft891-head"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "embedded-io",
  "embedded-io-async",
@@ -498,7 +498,7 @@ dependencies = [
 
 [[package]]
 name = "ft891-probe"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "ft891-head",
  "ft891-radiosim",
@@ -507,7 +507,7 @@ dependencies = [
 
 [[package]]
 name = "ft891-radiosim"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "cc",
  "ft891-cat",
@@ -516,7 +516,7 @@ dependencies = [
 
 [[package]]
 name = "ft891-tft-preview"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "embedded-graphics",
  "ft891-cat",
@@ -527,7 +527,7 @@ dependencies = [
 
 [[package]]
 name = "ft891-tft-ui"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "embedded-graphics",
  "ft891-head",
@@ -535,7 +535,7 @@ dependencies = [
 
 [[package]]
 name = "ft891-tui-head"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "crossterm",
  "ft891-cat",
@@ -547,7 +547,7 @@ dependencies = [
 
 [[package]]
 name = "ft891-wasm"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "ft891-cat",
  "ft891-head",
