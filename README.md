@@ -99,4 +99,4 @@ To refresh the vendored MIT `sim/core/` C99 sources from a local `ft-891-firmwar
 mise run sync-radiosim
 ```
 
-See [CHANGELOG.md](CHANGELOG.md) for unreleased and released changes. MIT licensed; not affiliated with Yaesu.
+See [CHANGELOG.md](CHANGELOG.md) for unreleased and released changes and [RELEASE.md](RELEASE.md) for the crate publishing workflow. MIT licensed; not affiliated with Yaesu.

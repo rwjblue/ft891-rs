@@ -2,7 +2,7 @@
 rust = "1.100.1"
 
 [tasks.check]
-description = "Run formatting, clippy, no_std checks, and all workspace tests"
+description = "Run formatting, clippy, no_std checks, workspace tests, and release metadata checks"
 run = """
 set -euo pipefail
 cargo fmt --all -- --check
@@ -10,6 +10,26 @@ cargo check --no-default-features -p ft891-head -p ft891-cat -p ft891-tft-ui
 cargo check --no-default-features --features embedded-io,embedded-io-async -p ft891-head -p ft891-cat
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
+python3 scripts/release.py check-changelog
+python3 scripts/release.py check-versions
+python3 scripts/release.py self-test
+"""
+
+[tasks."release:check"]
+description = "Verify changelog, internal version pins, and workspace crate packaging without publishing"
+run = """
+set -euo pipefail
+python3 scripts/release.py check-changelog
+python3 scripts/release.py check-versions
+python3 scripts/release.py self-test
+cargo publish --dry-run --workspace --locked
+"""
+
+[tasks."release:prepare"]
+description = "Promote CHANGELOG.md Unreleased and bump workspace crate versions + Cargo.lock (usage: mise run release:prepare -- X.Y.Z)"
+run = """
+set -euo pipefail
+python3 scripts/release.py prepare "$@"
 """
 
 [tasks.build-pages]

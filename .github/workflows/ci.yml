@@ -14,6 +14,11 @@ jobs:
         with:
           components: rustfmt, clippy
       - run: cargo fmt --all -- --check
-      - run: cargo check --no-default-features -p ft891-head -p ft891-cat
+      - run: cargo check --no-default-features -p ft891-head -p ft891-cat -p ft891-tft-ui
+      - run: cargo check --no-default-features --features embedded-io,embedded-io-async -p ft891-head -p ft891-cat
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
+      - run: python3 scripts/release.py check-changelog
+      - run: python3 scripts/release.py check-versions
+      - run: python3 scripts/release.py self-test
+      - run: cargo publish --dry-run --workspace --locked

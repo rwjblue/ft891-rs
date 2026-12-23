@@ -1,0 +1,92 @@
+name: Release
+
+on:
+  push:
+    tags: ['v[0-9]*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: crates-release
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - name: Verify release tag and extract release notes
+        run: |
+          mkdir -p dist
+          python3 scripts/release.py self-test
+          python3 scripts/release.py check-tag > dist/release-notes.md
+      - name: Run workspace checks and publish dry-run
+        run: |
+          cargo fmt --all -- --check
+          cargo check --no-default-features -p ft891-head -p ft891-cat -p ft891-tft-ui
+          cargo check --no-default-features --features embedded-io,embedded-io-async -p ft891-head -p ft891-cat
+          cargo clippy --workspace --all-targets -- -D warnings
+          cargo test --workspace
+          cargo publish --dry-run --workspace --locked
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-notes
+          path: dist/release-notes.md
+          if-no-files-found: error
+
+  publish:
+    needs: validate
+    runs-on: ubuntu-latest
+    environment: crates-release
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Select crates.io authentication mode
+        id: auth_mode
+        env:
+          BOOTSTRAP_TOKEN: ${{ secrets.CRATES_BOOTSTRAP_TOKEN }}
+        run: |
+          if [[ -n "$BOOTSTRAP_TOKEN" ]]; then
+            echo "use_oidc=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "use_oidc=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Authenticate with crates.io via Trusted Publishing
+        id: auth
+        if: ${{ steps.auth_mode.outputs.use_oidc == 'true' }}
+        uses: rust-lang/crates-io-auth-action@v1
+      - name: Publish workspace crates to crates.io
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CRATES_BOOTSTRAP_TOKEN || steps.auth.outputs.token }}
+        run: cargo publish --workspace --locked
+
+  release-notes:
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-notes
+          path: dist
+      - name: Create GitHub release from CHANGELOG.md
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release create "$GITHUB_REF_NAME" --verify-tag --repo "$GITHUB_REPOSITORY" \
+              --title "$GITHUB_REF_NAME" --notes-file dist/release-notes.md
+          fi
