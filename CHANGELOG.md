@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Automated crates.io release workflow with retry-safe workspace publishing via Trusted Publishing (OIDC) and updated GitHub Actions runtimes; published `0.1.1` to verify end-to-end automated releases.
+
 ## [0.1.0] - 2026-12-23
 
 ### Added

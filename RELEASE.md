@@ -81,6 +81,7 @@ already exist on crates.io. For the initial `0.1.0` publish:
 
 If a release run fails partway through, **rerun the failed GitHub Actions
 workflow on the same tag** — never move the tag or try to replace a published
-version. `cargo publish --workspace --locked` skips crates whose version is
-already published, and the `release-notes` job skips creating the GitHub Release
-if it already exists.
+version. `scripts/release.py publish` checks crates.io and passes `--exclude`
+for any crates whose version is already published (skipping upload completely
+if all four are live), and the `release-notes` job skips creating the GitHub
+Release if it already exists.

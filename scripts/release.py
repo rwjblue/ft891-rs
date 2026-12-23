@@ -11,6 +11,8 @@ import subprocess
 import sys
 import tempfile
 import tomllib
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 REPO_URL = "https://github.com/rwjblue/ft891-rs"
@@ -319,6 +321,61 @@ def cmd_prepare(root: Path, version: str, iso_date: str, run_cargo_update: bool)
         subprocess.run(["cargo", "update", "--workspace"], cwd=root, check=True)
 
 
+def is_crate_version_published(crate: str, version: str) -> bool:
+    url = f"https://crates.io/api/v1/crates/{crate}/{version}"
+    req = urllib.request.Request(
+        url,
+        headers={"User-Agent": f"ft891-rs-release ({REPO_URL})"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            return resp.status == 200
+    except urllib.error.HTTPError as err:
+        if err.code == 404:
+            return False
+        raise ReleaseError(
+            f"Unexpected HTTP {err.code} checking {crate}@{version} on crates.io"
+        ) from err
+    except urllib.error.URLError as err:
+        raise ReleaseError(
+            f"Network error checking {crate}@{version} on crates.io: {err.reason}"
+        ) from err
+
+
+def build_publish_command(
+    already_published: list[str], dry_run: bool = False
+) -> list[str] | None:
+    pending = [c for c in PUBLISHABLE_CRATES if c not in already_published]
+    if not pending:
+        return None
+    cmd = ["cargo", "publish", "--workspace", "--locked"]
+    if dry_run:
+        cmd.append("--dry-run")
+    for crate in already_published:
+        cmd.extend(["--exclude", crate])
+    return cmd
+
+
+def cmd_publish(root: Path, dry_run: bool) -> None:
+    version = check_versions(root / "Cargo.toml")
+    already_published = [
+        crate
+        for crate in PUBLISHABLE_CRATES
+        if is_crate_version_published(crate, version)
+    ]
+    if already_published:
+        print(
+            f"Skipping already-published v{version} crates: "
+            + ", ".join(already_published)
+        )
+    cmd = build_publish_command(already_published, dry_run=dry_run)
+    if cmd is None:
+        print(f"All workspace crates are already published at v{version}; nothing to upload.")
+        return
+    print("Running:", " ".join(cmd))
+    subprocess.run(cmd, cwd=root, check=True)
+
+
 def run_self_test() -> None:
     sample_changelog = f"""# Changelog
 
@@ -395,6 +452,25 @@ ft891-tft-ui = { version = "0.1.0", path = "crates/ft891-tft-ui" }
         assert f"[0.2.0]: {REPO_URL}/compare/v0.1.0...v0.2.0" in updated_text
         assert f"[0.1.0]: {REPO_URL}/releases/tag/v0.1.0" in updated_text
 
+        # 5. Publish command builder handles fresh, partial, and complete states.
+        assert build_publish_command([]) == [
+            "cargo",
+            "publish",
+            "--workspace",
+            "--locked",
+        ]
+        assert build_publish_command(["ft891-cat", "ft891-head"]) == [
+            "cargo",
+            "publish",
+            "--workspace",
+            "--locked",
+            "--exclude",
+            "ft891-cat",
+            "--exclude",
+            "ft891-head",
+        ]
+        assert build_publish_command(list(PUBLISHABLE_CRATES)) is None
+
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
@@ -403,6 +479,13 @@ def main() -> int:
     sub.add_parser("check-versions")
     sub.add_parser("check-tag")
     sub.add_parser("self-test")
+
+    pub_p = sub.add_parser("publish")
+    pub_p.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Pass --dry-run to cargo publish",
+    )
 
     notes_p = sub.add_parser("notes")
     notes_p.add_argument("version")
@@ -434,6 +517,8 @@ def main() -> int:
             cmd_notes(root, args.version)
         elif args.command == "prepare":
             cmd_prepare(root, args.version, args.date, not args.no_lock_update)
+        elif args.command == "publish":
+            cmd_publish(root, dry_run=args.dry_run)
         elif args.command == "self-test":
             run_self_test()
     except ReleaseError as err:
