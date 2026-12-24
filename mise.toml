@@ -56,23 +56,3 @@ if [[ -z "${FT891_MAIN_BIN:-}" ]]; then
 fi
 cargo test -p ft891-radiosim -p ft891-demo-head -p ft891-catd -p ft891-probe -- --nocapture
 """
-
-[tasks.sync-radiosim]
-description = "Refresh vendored MIT sim/core C99 sources from a local ft-891-firmware-study checkout"
-run = """
-set -euo pipefail
-STUDY="${FT891_STUDY_DIR:-../ft-891-firmware-study}"
-if [[ ! -f "$STUDY/sim/core/ft891_board.c" ]]; then
-  echo "ft-891-firmware-study not found at $STUDY (set FT891_STUDY_DIR)" >&2
-  exit 1
-fi
-SHA="$(git -C "$STUDY" rev-parse HEAD)"
-DEST="crates/ft891-radiosim/vendor/sim-core"
-mkdir -p "$DEST"
-for f in h8sx.c h8sx.h fram.c fram.h dsp_mock.c dsp_mock.h c674x.c c674x.h ft891_dsp_board.c ft891_dsp_board.h ft891_board.c ft891_board.h; do
-  cp "$STUDY/sim/core/$f" "$DEST/$f"
-done
-sed -i.bak "s/^commit = .*/commit = \"$SHA\"/" crates/ft891-radiosim/VENDOR.toml
-rm -f crates/ft891-radiosim/VENDOR.toml.bak
-echo "Synced sim/core at $SHA"
-"""

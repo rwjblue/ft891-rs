@@ -54,8 +54,8 @@ fn parse_srec(rec: &[u8]) -> Result<Srec, &'static str> {
     }
 
     match rtype {
-        b'7' | b'8' | b'9' => Ok(Srec::End),
-        b'1' | b'2' | b'3' => {
+        b'7'..=b'9' => Ok(Srec::End),
+        b'1'..=b'3' => {
             let addr_bytes = match rtype {
                 b'1' => 2usize,
                 b'2' => 3usize,

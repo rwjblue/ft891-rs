@@ -509,10 +509,16 @@ dependencies = [
 name = "ft891-radiosim"
 version = "0.1.1"
 dependencies = [
- "cc",
  "ft891-cat",
  "ft891-head",
+ "ft891-sim-core",
 ]
+
+[[package]]
+name = "ft891-sim-core"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "606025d68ddfd5f406eb859734d84ade6870f464ca40b6661328a899dc5fccad"
 
 [[package]]
 name = "ft891-tft-preview"

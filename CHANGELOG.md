@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Replaced the vendored C99 `RadioSim` sources, `cc` build script, and FFI bridge in `ft891-radiosim` with the pure-Rust `#![forbid(unsafe_code)]` `ft891-sim-core` crate, making the entire `ft891-rs` workspace 100% pure safe Rust with no C toolchain dependency ([#1](https://github.com/rwjblue/ft891-rs/pull/1)).
+
 ## [0.1.1] - 2026-12-23
 
 ### Changed
