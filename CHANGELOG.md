@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-24
+
 ### Changed
 
 - Replaced the vendored C99 `RadioSim` sources, `cc` build script, and FFI bridge in `ft891-radiosim` with the pure-Rust `#![forbid(unsafe_code)]` `ft891-sim-core` crate, making the entire `ft891-rs` workspace 100% pure safe Rust with no C toolchain dependency ([#1](https://github.com/rwjblue/ft891-rs/pull/1)).
@@ -28,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `crates/ft891-wasm`, `site/index.html`, and `.github/workflows/pages.yml` publishing Rustdoc and a zero-dependency WebAssembly Wire-Frame & CAT Inspector to GitHub Pages.
 - Runnable examples, tools, and guides: `examples/demo-head` (`#![no_std]` app), `examples/tui-head` (full-screen `ratatui` terminal radio over USB CAT, Panel UART, `RadioSim`, or `MockBase`), `examples/ft891-probe` (bench wire sniffer & ACK latency profiler with capture/replay tests), `examples/ft891-catd` (Hamlib `rigctld`-compatible TCP server with loopback TCP integration tests), `examples/esp32-head` (`esp-hal` ESP32-S3 template), `docs/hardware-interface.md`, and `docs/cat-quirks.md`.
 
-[Unreleased]: https://github.com/rwjblue/ft891-rs/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/rwjblue/ft891-rs/compare/v0.1.2...HEAD
+[0.1.2]: https://github.com/rwjblue/ft891-rs/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/rwjblue/ft891-rs/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/rwjblue/ft891-rs/releases/tag/v0.1.0
