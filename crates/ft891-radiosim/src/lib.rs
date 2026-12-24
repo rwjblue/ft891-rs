@@ -1,4 +1,5 @@
-//! Self-contained Rust test harness wrapping the MIT C99 `RadioSim` H8SX simulator.
+//! Self-contained pure-Rust test harness wrapping [`ft891_sim_core`] for testing
+//! FT-891 heads and CAT clients against stock `MAIN 01-10`.
 //!
 //! `ft891-radiosim` lets downstream custom control heads (`ft891-head`) and CAT clients
 //! (`ft891-cat`) run automated integration tests directly against a user-supplied stock
@@ -34,6 +35,7 @@ use std::path::Path;
 
 use ft891_cat::CatCommand;
 use ft891_head::{HeadSession, MainFrame};
+use ft891_sim_core::board::{Board, IO_BASE, KeyId};
 
 pub use sfl::{FLASH_SIZE, decode_firmware_bytes, decode_sfl};
 
@@ -115,52 +117,27 @@ impl Default for Meters {
     }
 }
 
-#[repr(C)]
-struct Ft891Board {
-    _private: [u8; 0],
-}
-
-unsafe extern "C" {
-    fn sim_create(main_bin: *const u8, main_len: usize) -> *mut Ft891Board;
-    fn sim_destroy(b: *mut Ft891Board);
-    fn sim_step_ms(b: *mut Ft891Board, ms: u32) -> i32;
-    fn sim_panel_read(b: *mut Ft891Board, out: *mut u8, max_len: usize) -> usize;
-    fn sim_panel_write(b: *mut Ft891Board, data: *const u8, len: usize) -> usize;
-    fn sim_cat_write(b: *mut Ft891Board, data: *const u8, len: usize) -> usize;
-    fn sim_cat_read(b: *mut Ft891Board, out: *mut u8, max_len: usize) -> usize;
-    fn sim_set_power_key(b: *mut Ft891Board, pressed: i32);
-    fn sim_set_ptt(b: *mut Ft891Board, mic_ptt: i32);
-    fn sim_set_meters(
-        b: *mut Ft891Board,
-        smeter_raw: u8,
-        vdd_adc: u8,
-        fwd_power_adc: u8,
-        rev_power_adc: u8,
-        alc_adc: u8,
-        id_adc: u8,
-        tx_comp_raw: u8,
-    );
-    fn sim_set_rf_scope(b: *mut Ft891Board, enabled: i32);
-    fn sim_read_main_ram(b: *const Ft891Board, addr: u32) -> u8;
-    fn sim_panel_powered(b: *const Ft891Board) -> i32;
-}
-
 /// Safe wrapper around a simulated FT-891 base unit running stock `MAIN 01-10` in `RadioSim`.
 ///
 /// The stock PANEL MCU sleeps permanently so your custom Rust control head (`HeadSession` or
 /// raw `SCI5` byte stream) owns the panel wire directly, while `SCI4` remains available for
 /// Tier-2 or standalone CAT tests.
 pub struct VirtualBase {
-    board: *mut Ft891Board,
+    board: Box<Board>,
 }
 
-// `Ft891Board` is exclusively owned by `VirtualBase` with no shared global mutable state.
-unsafe impl Send for VirtualBase {}
-
-impl Drop for VirtualBase {
-    fn drop(&mut self) {
-        unsafe { sim_destroy(self.board) };
-    }
+/// Loads a minimal sleeping H8SX stub into PANEL flash so `MAIN SCI5 <-> panel_sci4`
+/// FIFOs stay wired via `pump_wires()` while stock PANEL firmware remains idle.
+fn load_sleeping_panel_stub(board: &mut Board) {
+    let mut stub = [0u8; 0x408];
+    // Reset vector -> 0x00000400
+    stub[2] = 0x04;
+    // 0x400: sleep (01 80), bra -4 (40 fc)
+    stub[0x400] = 0x01;
+    stub[0x401] = 0x80;
+    stub[0x402] = 0x40;
+    stub[0x403] = 0xfc;
+    board.load_panel_flash(&stub);
 }
 
 impl VirtualBase {
@@ -171,10 +148,13 @@ impl VirtualBase {
                 "decoded MAIN image must be exactly 393,216 bytes (384 KiB)",
             ));
         }
-        let board = unsafe { sim_create(main_bin.as_ptr(), main_bin.len()) };
-        if board.is_null() {
-            return Err(SimError::AllocationFailed);
-        }
+        let mut board = Board::new_boxed();
+        board.load_main_flash(main_bin);
+        load_sleeping_panel_stub(&mut board);
+        board.reset();
+        // Release PANEL SCI4 from module-stop (MSTPB12 at 0xfffdca bit 4) so pump_wires()
+        // transfers bytes between MAIN SCI5 and panel_sci4 FIFOs while PANEL CPU sleeps.
+        board.panel_mcu.io[(0x00ff_fdca - IO_BASE) as usize] &= !0x10;
         Ok(Self { board })
     }
 
@@ -214,74 +194,66 @@ impl VirtualBase {
 
     /// Returns `true` once MAIN has asserted `PON` (`PH6`) and enabled `SCI5` receive.
     pub fn is_panel_powered(&self) -> bool {
-        unsafe { sim_panel_powered(self.board) != 0 }
+        self.board.is_panel_powered()
     }
 
     /// Advances the simulated radio by `ms` virtual milliseconds without pumping panel bytes.
     pub fn step_ms(&mut self, ms: u32) -> Result<(), SimError> {
-        let rc = unsafe { sim_step_ms(self.board, ms) };
-        if rc == 0 {
-            Ok(())
-        } else {
-            Err(SimError::CpuFault)
-        }
+        self.board.step_ms(ms).map_err(|_| SimError::CpuFault)
     }
 
     /// Reads raw bytes transmitted by MAIN `SCI5` toward the control head.
     pub fn panel_read(&mut self, out: &mut [u8]) -> usize {
-        unsafe { sim_panel_read(self.board, out.as_mut_ptr(), out.len()) }
+        self.board.panel_wire_read(out)
     }
 
     /// Writes raw bytes from the control head toward MAIN `SCI5`.
     pub fn panel_write(&mut self, data: &[u8]) -> usize {
-        unsafe { sim_panel_write(self.board, data.as_ptr(), data.len()) }
+        self.board.panel_wire_write(data)
     }
 
     /// Writes raw ASCII bytes into MAIN's CAT UART (`SCI4`).
     pub fn cat_write(&mut self, data: &[u8]) -> usize {
-        unsafe { sim_cat_write(self.board, data.as_ptr(), data.len()) }
+        self.board.cat_write(data)
     }
 
     /// Reads raw ASCII bytes from MAIN's CAT UART (`SCI4`).
     pub fn cat_read(&mut self, out: &mut [u8]) -> usize {
-        unsafe { sim_cat_read(self.board, out.as_mut_ptr(), out.len()) }
+        self.board.cat_read(out)
     }
 
     /// Sets the out-of-band `[PWR/LOCK]` pin (`MAIN Port 1 bit 3`, active-low in hardware).
     pub fn set_power_key(&mut self, pressed: bool) {
-        unsafe { sim_set_power_key(self.board, i32::from(pressed)) };
+        self.board.set_key(KeyId::Power as u32, pressed);
     }
 
     /// Sets the microphone PTT input (`true` = keyed).
     pub fn set_ptt(&mut self, keyed: bool) {
-        unsafe { sim_set_ptt(self.board, i32::from(keyed)) };
+        self.board.set_ptt(keyed, false);
     }
 
     /// Sets virtual RX/TX meter and supply-voltage ADC/DSP inputs for testing custom gauges
     /// and `HI-SWR` / meter overlays.
     pub fn set_meters(&mut self, meters: Meters) {
-        unsafe {
-            sim_set_meters(
-                self.board,
-                meters.smeter_raw,
-                meters.vdd_adc,
-                meters.fwd_power_adc,
-                meters.rev_power_adc,
-                meters.alc_adc,
-                meters.id_adc,
-                meters.tx_comp_raw,
-            );
-        }
+        self.board.set_meters(
+            meters.smeter_raw,
+            meters.vdd_adc,
+            meters.fwd_power_adc,
+            meters.rev_power_adc,
+            meters.alc_adc,
+            meters.id_adc,
+            meters.tx_comp_raw,
+        );
     }
 
     /// Enables or disables synthetic HF band signals on `MAIN AN3` during `0x21` scope sweeps.
     pub fn set_rf_scope(&mut self, enabled: bool) {
-        unsafe { sim_set_rf_scope(self.board, i32::from(enabled)) };
+        self.board.set_rf_scope(enabled);
     }
 
     /// Reads one byte from MAIN's internal 40 KiB RAM (`0xff2000..=0xffbfff`).
     pub fn read_main_ram(&self, addr: u32) -> u8 {
-        unsafe { sim_read_main_ram(self.board, addr) }
+        self.board.read_main_ram(addr)
     }
 
     fn flush_head(&mut self, head: &mut HeadSession) {
@@ -366,5 +338,53 @@ impl VirtualBase {
             }
         }
         String::from_utf8(out).map_err(|_| SimError::InvalidCat("non-UTF-8 CAT reply"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Builds a minimal synthetic 384 KiB MAIN image that asserts `PON` (`0xfffba4` bit 6),
+    /// enables `SCI5` (`0xfffe82` = `0x30`, releasing `MSTPC` bit 7), writes a marker to
+    /// MAIN RAM (`0xff2000`), and echoes any received `SCI5` byte + 1 back to PANEL.
+    fn synthetic_main_image() -> Vec<u8> {
+        let mut rom = vec![0xffu8; FLASH_SIZE];
+        // Reset vector -> 0x00000400
+        rom[0..4].copy_from_slice(&0x0000_0400u32.to_be_bytes());
+        let code: &[u8] = &[
+            // mov.l #0xffbf00, er7
+            0x7a, 0x07, 0x00, 0xff, 0xbf, 0x00,
+            // mov.b #0x00, @0xfffdcc (clear MSTPCRC so SCI5 is active)
+            0x01, 0x7d, 0x48, 0x00, 0x00, 0xff, 0xfd, 0xcc,
+            // mov.b #0x40, @0xfffba4 (assert PON PH6)
+            0x01, 0x7d, 0x48, 0x40, 0x00, 0xff, 0xfb, 0xa4,
+            // mov.b #0x30, @0xfff602 (SCI5 SCR = TE | RE)
+            0x01, 0x7d, 0x48, 0x30, 0x00, 0xff, 0xf6, 0x02,
+            // mov.b #0x5a, @0xff2000 (MAIN RAM marker)
+            0x01, 0x7d, 0x48, 0x5a, 0x00, 0xff, 0x20, 0x00,
+            // loop (0x0426): sleep; bra -4
+            0x01, 0x80, 0x40, 0xfc,
+        ];
+        rom[0x400..0x400 + code.len()].copy_from_slice(code);
+        rom
+    }
+
+    #[test]
+    fn synthetic_virtual_base_boots_and_exposes_controls() {
+        let rom = synthetic_main_image();
+        let mut base = VirtualBase::from_main_bin(&rom).expect("valid 384 KiB image");
+        base.set_power_key(true);
+        base.set_ptt(false);
+        base.set_meters(Meters::default());
+        base.set_rf_scope(true);
+        base.step_ms(2).expect("synthetic MAIN runs cleanly");
+        assert!(base.is_panel_powered());
+        assert_eq!(base.read_main_ram(0x00ff_2000), 0x5a);
+        assert_eq!(base.panel_write(&[0xf0, 0x01]), 2);
+        let mut buf = [0u8; 8];
+        assert_eq!(base.panel_read(&mut buf), 0);
+        assert_eq!(base.cat_write(b"FA;"), 3);
+        assert_eq!(base.cat_read(&mut buf), 0);
     }
 }

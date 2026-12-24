@@ -93,10 +93,4 @@ To run the live `RadioSim` integration tests against your own stock `AH065_M_V01
 FT891_MAIN_BIN=/path/to/AH065_M_V0110.bin mise run sim-test
 ```
 
-To refresh the vendored MIT `sim/core/` C99 sources from a local `ft-891-firmware-study` checkout:
-
-```sh
-mise run sync-radiosim
-```
-
 See [CHANGELOG.md](CHANGELOG.md) for unreleased and released changes and [RELEASE.md](RELEASE.md) for the crate publishing workflow. MIT licensed; not affiliated with Yaesu.
