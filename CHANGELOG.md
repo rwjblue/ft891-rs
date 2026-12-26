@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-12-26
+
 ### Added
 
 - Exposed opt-in baud-accurate `MAIN SCI4` (CAT) UART pacing (`VirtualBase::set_cat_baud_accurate`, `cat_baud_accurate`, and `cat_baud_rate_bps`) in `ft891-radiosim` and added a live stock `MAIN 01-10` CI workflow job backed by `rwjblue/ft-891-private-fixtures` when `FT891_STOCK_TOKEN` is configured.
@@ -44,7 +46,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `crates/ft891-wasm`, `site/index.html`, and `.github/workflows/pages.yml` publishing Rustdoc and a zero-dependency WebAssembly Wire-Frame & CAT Inspector to GitHub Pages.
 - Runnable examples, tools, and guides: `examples/demo-head` (`#![no_std]` app), `examples/tui-head` (full-screen `ratatui` terminal radio over USB CAT, Panel UART, `RadioSim`, or `MockBase`), `examples/ft891-probe` (bench wire sniffer & ACK latency profiler with capture/replay tests), `examples/ft891-catd` (Hamlib `rigctld`-compatible TCP server with loopback TCP integration tests), `examples/esp32-head` (`esp-hal` ESP32-S3 template), `docs/hardware-interface.md`, and `docs/cat-quirks.md`.
 
-[Unreleased]: https://github.com/rwjblue/ft891-rs/compare/v0.1.3...HEAD
+[Unreleased]: https://github.com/rwjblue/ft891-rs/compare/v0.1.4...HEAD
+[0.1.4]: https://github.com/rwjblue/ft891-rs/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/rwjblue/ft891-rs/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/rwjblue/ft891-rs/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/rwjblue/ft891-rs/compare/v0.1.0...v0.1.1
