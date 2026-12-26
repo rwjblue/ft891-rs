@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Exposed opt-in baud-accurate `MAIN SCI4` (CAT) UART pacing (`VirtualBase::set_cat_baud_accurate`, `cat_baud_accurate`, and `cat_baud_rate_bps`) in `ft891-radiosim` and added a live stock `MAIN 01-10` CI workflow job backed by `rwjblue/ft-891-private-fixtures` when `FT891_STOCK_TOKEN` is configured.
+
+### Changed
+
+- Updated `ft891-radiosim` to `ft891-sim-core` `0.3` (`0.3.0`).
+
 ## [0.1.3] - 2026-12-25
 
 ### Changed

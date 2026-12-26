@@ -22,3 +22,44 @@ jobs:
       - run: python3 scripts/release.py check-versions
       - run: python3 scripts/release.py self-test
       - run: cargo publish --dry-run --workspace --locked
+
+  sim-test:
+    name: Live RadioSim (stock MAIN 01-10)
+    runs-on: ubuntu-latest
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    steps:
+      - name: Check FT891_STOCK_TOKEN availability
+        id: stock
+        env:
+          HAS_STOCK_TOKEN: ${{ secrets.FT891_STOCK_TOKEN != '' }}
+        run: |
+          if [ "$HAS_STOCK_TOKEN" = "true" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::FT891_STOCK_TOKEN secret is not configured on this repository; skipping live stock MAIN 01-10 RadioSim tests."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v6
+        if: steps.stock.outputs.enabled == 'true'
+      - uses: dtolnay/rust-toolchain@stable
+        if: steps.stock.outputs.enabled == 'true'
+      - name: Download and verify stock firmware archive
+        if: steps.stock.outputs.enabled == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.FT891_STOCK_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh release download fixtures \
+            --repo rwjblue/ft-891-private-fixtures \
+            --pattern "FT-891_Firmware_Update_2022_12.zip" \
+            --output "$RUNNER_TEMP/ft891-stock.zip"
+          echo "24086acc014696e8641467b49657729b04eba60d59e05c4b37e23984a9bdaebc  $RUNNER_TEMP/ft891-stock.zip" | sha256sum -c -
+          unzip -j -o "$RUNNER_TEMP/ft891-stock.zip" "*/AH065_M_V0110.SFL" -d "$RUNNER_TEMP/stock"
+      - name: Run live RadioSim integration tests against stock MAIN 01-10
+        if: steps.stock.outputs.enabled == 'true'
+        env:
+          FT891_MAIN_BIN: ${{ runner.temp }}/stock/AH065_M_V0110.SFL
+        run: cargo test --release -p ft891-radiosim -p ft891-demo-head -p ft891-catd -p ft891-probe -- --nocapture
+      - name: Clean up stock firmware archive
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/ft891-stock.zip" "$RUNNER_TEMP/stock"
