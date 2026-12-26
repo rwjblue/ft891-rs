@@ -14,7 +14,7 @@ categories = ["development-tools::testing", "hardware-support"]
 [dependencies]
 ft891-head = { workspace = true, default-features = true }
 ft891-cat = { workspace = true, default-features = true }
-ft891-sim-core = { version = "0.1", default-features = false }
+ft891-sim-core = { version = "0.2", default-features = false }
 
 [lints]
 workspace = true
