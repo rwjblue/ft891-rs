@@ -516,9 +516,9 @@ dependencies = [
 
 [[package]]
 name = "ft891-sim-core"
-version = "0.1.0"
+version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "606025d68ddfd5f406eb859734d84ade6870f464ca40b6661328a899dc5fccad"
+checksum = "eba370a6f9e8516f7cedab398f05634dd5ff1bc576ad7cabee46f8691f863077"
 
 [[package]]
 name = "ft891-tft-preview"
