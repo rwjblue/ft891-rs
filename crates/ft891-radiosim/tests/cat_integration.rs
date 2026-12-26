@@ -460,3 +460,37 @@ fn ft891_client_facade_drives_real_stock_main() {
     assert_eq!(info.freq_hz, 14_074_000);
     assert_eq!(info.mode, Some(CatMode::Usb));
 }
+
+#[test]
+fn baud_accurate_cat_roundtrip_against_real_stock_main() {
+    let Some(mut base) = VirtualBase::from_default_env().expect("load FT891_MAIN_BIN") else {
+        eprintln!("skipping live baud-accurate CAT RadioSim test (set FT891_MAIN_BIN to enable)");
+        return;
+    };
+    let mut head = HeadSession::new(Version::STOCK);
+    base.step_with_head(5_000, &mut head, |_| {}).unwrap();
+    assert!(head.is_ready());
+
+    base.set_cat_baud_accurate(true);
+    assert!(base.cat_baud_accurate());
+    // Stock FRAM boots Menu 05-06 CAT RATE at 4800 bps (BRR=0x8e -> 4833 bps @ 22.1184 MHz).
+    assert!((4700..=4900).contains(&base.cat_baud_rate_bps()));
+
+    let mut p = CatParser::new();
+    let id_4800 = base
+        .cat_query_with_head(CatCommand::ReadId, 200, &mut head, |_| {})
+        .unwrap();
+    assert_eq!(parse_single(&mut p, &id_4800), CatResponse::Id("0650"));
+
+    // Switch Menu 05-06 CAT RATE to 38400 bps (EX05063;) and verify live BRR update.
+    base.cat_write(b"EX05063;");
+    base.step_with_head(150, &mut head, |_| {}).unwrap();
+    let mut drain = [0u8; 32];
+    assert_eq!(base.cat_read(&mut drain), 0);
+    assert_eq!(base.cat_baud_rate_bps(), 38_400);
+
+    let id_38400 = base
+        .cat_query_with_head(CatCommand::ReadId, 100, &mut head, |_| {})
+        .unwrap();
+    assert_eq!(parse_single(&mut p, &id_38400), CatResponse::Id("0650"));
+}

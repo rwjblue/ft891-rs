@@ -222,6 +222,27 @@ impl VirtualBase {
         self.board.cat_read(out)
     }
 
+    /// Enables or disables baud-accurate `MAIN SCI4` (CAT) UART RX/TX pacing.
+    ///
+    /// When `false` (default), `MAIN SCI4` transfers one byte per simulation slice
+    /// (~16 bytes/ms). When `true`, RX and TX byte delivery honors the programmed
+    /// `SMR`/`BRR` bit rate and frame width (4800–38400 bps 8N2).
+    pub fn set_cat_baud_accurate(&mut self, enabled: bool) {
+        self.board.set_cat_baud_accurate(enabled);
+    }
+
+    /// Returns whether baud-accurate `MAIN SCI4` (CAT) UART pacing is enabled.
+    #[must_use]
+    pub fn cat_baud_accurate(&self) -> bool {
+        self.board.cat_baud_accurate()
+    }
+
+    /// Returns the effective programmed `MAIN SCI4` (CAT) bit rate in bits per second.
+    #[must_use]
+    pub fn cat_baud_rate_bps(&self) -> u32 {
+        self.board.cat_baud_rate_bps()
+    }
+
     /// Sets the out-of-band `[PWR/LOCK]` pin (`MAIN Port 1 bit 3`, active-low in hardware).
     pub fn set_power_key(&mut self, pressed: bool) {
         self.board.set_key(KeyId::Power as u32, pressed);
@@ -378,6 +399,12 @@ mod tests {
         base.set_ptt(false);
         base.set_meters(Meters::default());
         base.set_rf_scope(true);
+        assert!(!base.cat_baud_accurate());
+        base.set_cat_baud_accurate(true);
+        assert!(base.cat_baud_accurate());
+        assert!(base.cat_baud_rate_bps() > 0);
+        base.set_cat_baud_accurate(false);
+        assert!(!base.cat_baud_accurate());
         base.step_ms(2).expect("synthetic MAIN runs cleanly");
         assert!(base.is_panel_powered());
         assert_eq!(base.read_main_ram(0x00ff_2000), 0x5a);
