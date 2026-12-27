@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Updated `ft891-radiosim` to `ft891-sim-core` `0.4` (`0.4.0`).
+
 ## [0.1.4] - 2026-12-26
 
 ### Added
